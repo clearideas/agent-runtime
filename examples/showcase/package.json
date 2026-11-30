@@ -30,8 +30,8 @@
     "@clearideas/consent-analytics": "file:../../vendor/clearideas-consent-analytics-0.1.0-rc.1.tgz"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "ai": "^7.0.164",
+    "@types/node": "^26.6.11",
+    "ai": "^7.0.184",
     "typescript": "^7.0.2"
   },
   "engines": {
