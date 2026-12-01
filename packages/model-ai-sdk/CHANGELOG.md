@@ -1,5 +1,13 @@
 # @clearideas/agent-runtime-model-ai-sdk
 
+## 1.0.1
+
+### Patch Changes
+
+- Update the AI SDK and provider dependencies. Align the Python and TypeScript runtimes on Cohere document text, cached token counts, and empty streaming tool arguments, and on xAI token-limit finish reasons. Checkpoint contract 1.1 remains compatible.
+- @clearideas/agent-runtime-contracts@1.0.1
+  - @clearideas/agent-runtime-core@1.0.1
+
 ## 1.0.0
 
 ### Patch Changes

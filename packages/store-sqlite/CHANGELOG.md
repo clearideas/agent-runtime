@@ -1,5 +1,12 @@
 # @clearideas/agent-runtime-store-sqlite
 
+## 1.0.1
+
+### Patch Changes
+
+- @clearideas/agent-runtime-contracts@1.0.1
+  - @clearideas/agent-runtime-core@1.0.1
+
 ## 1.0.0
 
 ### Patch Changes
