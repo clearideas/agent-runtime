@@ -73,15 +73,13 @@ def _image_url(content: Any) -> str:
 
 async def _document(content: Any) -> dict[str, Any]:
     if isinstance(content, _m.BinaryContent):
-        # @ai-sdk/cohere decodes inline file data as UTF-8 text (TextDecoder: BOM removed,
-        # invalid bytes replaced).
-        text = base64.b64encode(content.data).decode("ascii")
+        document_bytes = content.data
     else:
-        # The AI SDK downloads file URLs Cohere cannot take (every non-image URL) and decodes
-        # the body as UTF-8 text (TextDecoder: BOM removed, invalid bytes replaced).
+        # Cohere accepts the document text, so download non-image file URLs first.
         downloaded = await download_item(content, data_format="bytes")
-        text = base64.b64encode(downloaded["data"]).decode("ascii")
-    data: dict[str, Any] = {"text": text}
+        document_bytes = downloaded["data"]
+    # Match the SDK's TextDecoder, which strips a UTF-8 BOM and replaces invalid bytes.
+    data: dict[str, Any] = {"text": document_bytes.decode("utf-8-sig", errors="replace")}
     filename = (content.vendor_metadata or {}).get("filename")
     if filename:
         data["title"] = filename
