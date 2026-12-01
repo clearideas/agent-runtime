@@ -32,7 +32,7 @@ def convert_usage(usage: JsonObject | None) -> JsonObject:
         "inputTokens": {
             "total": inputs,
             "noCache": inputs - cached if inputs is not None and cached is not None else inputs,
-            "cacheRead": None,
+            "cacheRead": cached,
             "cacheWrite": None,
         },
         "outputTokens": {"total": outputs, "text": outputs, "reasoning": None},
@@ -138,7 +138,7 @@ class StreamParser:
                 text = js_strings.trim(pending["arguments"] or "") or "{}"
                 try:
                     parsed = secure_json_parse(text)
-                    arguments = js_json.stringify(parsed if isinstance(parsed, dict) else {"value": parsed})
+                    arguments = js_json.stringify({} if parsed is None else parsed)
                 except ValueError as error:
                     out.append(
                         {"type": "error", "error": f"JSON parsing failed: Text: {text}.\nError message: {error}"}

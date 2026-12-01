@@ -94,7 +94,7 @@ async def test_downloads_document_urls_as_utf8_text_with_their_names(monkeypatch
     )
     assert downloaded == ["https://example.com/notes.txt"]
     body = recorder.bodies[0]
-    assert body["documents"] == [{"data": {"text": "77u/bm90ZXMg/w==", "title": "n"}}]
+    assert body["documents"] == [{"data": {"text": "notes \ufffd", "title": "n"}}]
     assert body["messages"] == [{"role": "user", "content": "Summarize"}]
 
 

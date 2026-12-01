@@ -58,7 +58,7 @@ def finish_reason(reason: Any) -> str:
     """``mapXaiResponsesFinishReason``."""
     if reason in ("stop", "completed"):
         return "stop"
-    if reason == "length":
+    if reason in ("length", "max_output_tokens"):
         return "length"
     if reason in ("tool_calls", "function_call"):
         return "tool-calls"
@@ -248,11 +248,7 @@ class StreamParser:
             if kind == "response.incomplete":
                 reason = (response.get("incomplete_details") or {}).get("reason")
                 self.finish = {
-                    "unified": "length"
-                    if reason == "max_output_tokens"
-                    else finish_reason(reason)
-                    if reason
-                    else "other",
+                    "unified": finish_reason(reason),
                     "raw": reason or "incomplete",
                 }
             elif response.get("status"):
