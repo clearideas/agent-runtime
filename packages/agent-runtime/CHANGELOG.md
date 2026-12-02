@@ -1,5 +1,23 @@
 # @clearideas/agent-runtime
 
+## 1.0.2
+
+### Patch Changes
+
+- Resolve the patched cross-spawn version in the workspace and standalone Agent Runner for MCP subprocesses. Update the GitHub Actions used for release artifacts, Python setup, and documentation deployment.
+- Updated dependencies
+  - @clearideas/agent-runtime-config@1.0.2
+  - @clearideas/agent-runtime-condition-jexl@1.0.2
+  - @clearideas/agent-runtime-contracts@1.0.2
+  - @clearideas/agent-runtime-core@1.0.2
+  - @clearideas/agent-runtime-execution@1.0.2
+  - @clearideas/agent-runtime-model-ai-sdk@1.0.2
+  - @clearideas/agent-runtime-sandbox@1.0.2
+  - @clearideas/agent-runtime-step-loop@1.0.2
+  - @clearideas/agent-runtime-step-prompt@1.0.2
+  - @clearideas/agent-runtime-step-standard@1.0.2
+  - @clearideas/agent-runtime-store-local@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
