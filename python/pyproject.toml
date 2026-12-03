@@ -27,7 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-providers = ["pydantic-ai-slim[openai,anthropic,google,groq,cohere,xai]>=2.66,<2.67"]
+providers = ["pydantic-ai-slim[openai,anthropic,google,groq,cohere,xai]>=2.66,<2.78"]
 mcp = ["mcp>=2.3,<3"]
 otel = ["opentelemetry-api>=1.28,<2"]
 all = ["clearideas-agent-runtime[providers,mcp,otel]"]
