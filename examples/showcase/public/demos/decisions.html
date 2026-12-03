@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Route a support ticket · Agent Runtime Showcase</title>
+    <link rel="stylesheet" href="/assets/showcase.css" />
+    <link rel="icon" href="/assets/icons/favicon.ico" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/"
+          ><img src="/assets/clearideas-logo.svg" alt="Clear Ideas" /><span
+            >Agent Runtime</span
+          ></a
+        >
+      </div>
+    </header>
+    <main class="shell">
+      <section class="demo-intro">
+        <h1>Route a support ticket</h1>
+        <p>
+          Send a ticket to billing or technical support when its probability
+          reaches 80%. The workflow sends everything else to manual review.
+        </p>
+      </section>
+      <form id="ticket-form" class="panel">
+        <div class="run-options">
+          <label class="field">Sample ticket<select id="sample"></select></label
+          ><label class="field"
+            >Decision provider<select id="mode">
+              <option value="scripted">Scripted fixture</option>
+            </select></label
+          >
+        </div>
+        <label class="field"
+          >Ticket<textarea
+            id="ticket"
+            rows="3"
+            required
+            maxlength="4000"
+          ></textarea>
+        </label>
+        <h2 id="question">Routing criteria</h2>
+        <dl id="criteria"></dl>
+        <p class="caption" id="mode-note"></p>
+        <button id="submit" type="submit" class="button primary" disabled>
+          Run decision
+        </button>
+      </form>
+      <section class="panel" aria-live="polite">
+        <h2>Routing result</h2>
+        <p id="status">Run the agent to see which handoff executes.</p>
+        <div id="distribution"></div>
+      </section>
+      <details class="panel">
+        <summary>Under the hood</summary>
+        <div id="source-tabs" class="tabs" role="tablist"></div>
+        <p id="source-caption" class="caption"></p>
+        <pre id="source" class="source"></pre>
+        <h3>Runtime events</h3>
+        <ol id="events"></ol>
+      </details>
+    </main>
+    <script type="module" src="/assets/decisions.js"></script>
+  </body>
+</html>

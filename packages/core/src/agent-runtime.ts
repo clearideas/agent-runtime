@@ -1,3 +1,4 @@
+import type { DecisionAdapter } from "./decisions.js";
 import { RUNTIME_VERSION } from "./version.js";
 import type {
   ArtifactRef,
@@ -133,6 +134,7 @@ export interface StepExecutionContext {
   /** Prior committed top-level results, in execution order. */
   stepResults?: Readonly<StepResult[]>;
   signal?: AbortSignal | undefined;
+  decisions?: DecisionAdapter | undefined;
   model?: ModelAdapter | undefined;
   tools?: ToolAdapter | undefined;
   artifacts?: ArtifactStore | undefined;
@@ -277,6 +279,7 @@ export const childExecutionKey = (
 /** What a step executor can check before a run starts. */
 export interface StepPreflightContext {
   manifest: AgentManifest;
+  decisions?: DecisionAdapter | undefined;
   model?: ModelAdapter | undefined;
   tools?: ToolAdapter | undefined;
   artifacts?: ArtifactStore | undefined;
@@ -319,6 +322,7 @@ export interface AgentRuntimeDependencies {
   agentManifestSource?: AgentManifestSource;
   eventSinks?: EventSink[];
   stepExecutors: Iterable<StepExecutor>;
+  decisions?: DecisionAdapter;
   model?: ModelAdapter;
   tools?: ToolAdapter;
   artifacts?: ArtifactStore;
@@ -2745,6 +2749,7 @@ export class AgentRuntime {
         history: this.#historyContext(input.runId, selection),
         stepResults: structuredClone(input.stepResults),
         signal: input.signal,
+        decisions: this.#dependencies.decisions,
         model: this.#dependencies.model,
         tools: this.#dependencies.tools,
         artifacts: this.#dependencies.artifacts,
@@ -2928,6 +2933,7 @@ export class AgentRuntime {
 
     const preflightContext: StepPreflightContext = {
       manifest,
+      decisions: this.#dependencies.decisions,
       model: this.#dependencies.model,
       tools: this.#dependencies.tools,
       artifacts: this.#dependencies.artifacts,
@@ -3225,6 +3231,7 @@ export class AgentRuntime {
       variables: snapshotState({ ...input.variables }),
       stepResults: structuredClone(input.stepResults),
       signal: input.signal,
+      decisions: this.#dependencies.decisions,
       model: this.#dependencies.model,
       tools: this.#dependencies.tools,
       artifacts: this.#dependencies.artifacts,

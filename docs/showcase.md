@@ -12,20 +12,25 @@ import HostedShowcase from './.vitepress/theme/HostedShowcase.vue';
 <HostedShowcase />
 
 The showcase is a web app you can run locally or host on a Linux server. Its
-eight demos execute agent manifests and visualize the runtime's event stream.
+nine demos execute agent manifests and visualize the runtime's event stream.
 Every demo page also shows the manifest, host configuration, and integration
 code used by the example.
 
-| Demo                   | What it shows                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Repo Mechanic**      | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, and sync-back   |
-| **Durable Runs**       | Approval, a token limit, and an outage pause the run; resume, restart from a step, or edit the agent   |
-| **Guardrails**         | Scripted unauthorized actions tested against configuration, path rules, hooks, and the sandbox         |
-| **Document Library**   | A read-only workspace with visibility globs, an image passed as an artifact, and an MCP tool           |
-| **Orchestration**      | Parallel waves, a condition, collection and goal loops, in this process or a remote worker process     |
-| **Long Investigation** | Logs and a runbook larger than the step's input limit, processed with context pruning or summarization |
-| **Data Chat**          | A chat, one run per message: moderation, data and charts in the sandbox, and a signed history          |
-| **Document Chat**      | A conversation workspace with document uploads, revisions, and downloads                               |
+| Demo                       | What it shows                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Repo Mechanic**          | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, and sync-back   |
+| **Durable Runs**           | Approval, a token limit, and an outage pause the run; resume, restart from a step, or edit the agent   |
+| **Guardrails**             | Scripted unauthorized actions tested against configuration, path rules, hooks, and the sandbox         |
+| **Document Library**       | A read-only workspace with visibility globs, an image passed as an artifact, and an MCP tool           |
+| **Route a support ticket** | A native decision, probability thresholds, and a manual-review branch                                  |
+| **Orchestration**          | Parallel waves, a condition, collection and goal loops, in this process or a remote worker process     |
+| **Long Investigation**     | Logs and a runbook larger than the step's input limit, processed with context pruning or summarization |
+| **Data Chat**              | A chat, one run per message: moderation, data and charts in the sandbox, and a signed history          |
+| **Document Chat**          | A conversation workspace with document uploads, revisions, and downloads                               |
+
+### Route a support ticket
+
+Pick or edit a sample ticket, inspect the routing criteria, and run the decision. The result shows every probability and the handoff that executed. The ambiguous sample goes to manual review in Scripted mode. Under the hood shows the exact manifest, host binding and events. [Decision step guide](./decisions.md)
 
 ## Run it
 

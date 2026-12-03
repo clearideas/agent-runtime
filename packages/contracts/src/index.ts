@@ -300,6 +300,7 @@ export interface TranscriptItem {
   type:
     | "message"
     | "reasoning"
+    | "decision"
     | "tool-call"
     | "tool-result"
     | "artifact"
@@ -748,8 +749,43 @@ export interface CodeStep extends AgentStepBase {
   sandbox?: "run" | "step";
 }
 
+export const decisionQuestionSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("boolean"),
+    instructions: z.string().min(1),
+  }),
+  z.strictObject({
+    type: z.literal("choice"),
+    instructions: z.string().min(1),
+    criteria: z
+      .record(agentVariableKeySchema, z.string().min(1))
+      .refine(
+        (v) => Object.keys(v).length >= 2 && Object.keys(v).length <= 255,
+        "Supply 2–255 choices.",
+      ),
+  }),
+  z.strictObject({
+    type: z.literal("score"),
+    instructions: z.string().min(1),
+    criteria: z.array(z.string().min(1)).min(2).max(10),
+  }),
+]);
+export type DecisionQuestion = z.infer<typeof decisionQuestionSchema>;
+export interface DecisionStep extends AgentStepBase {
+  type: "decision";
+  decisionModel: { ref: string };
+  input: { fromVariable: string } | { literal: JsonValue };
+  question: DecisionQuestion;
+}
+
 export type AgentStep =
-  PromptStep | LoopStep | WebhookStep | ApprovalStep | SubRunStep | CodeStep;
+  | DecisionStep
+  | PromptStep
+  | LoopStep
+  | WebhookStep
+  | ApprovalStep
+  | SubRunStep
+  | CodeStep;
 
 const explicitModelReferenceSchema = z.strictObject({
   provider: z.string().min(1),
@@ -1105,6 +1141,16 @@ export const agentStepSchema = z.lazy(() =>
         maxIterations: z.number().int().positive().optional(),
       }),
       steps: z.array(agentStepSchema),
+    }),
+    z.strictObject({
+      ...stepBaseShape,
+      type: z.literal("decision"),
+      decisionModel: z.strictObject({ ref: z.string().min(1) }),
+      input: z.union([
+        z.strictObject({ fromVariable: variablePathSchema }),
+        z.strictObject({ literal: jsonValueSchema }),
+      ]),
+      question: decisionQuestionSchema,
     }),
     z.strictObject({
       ...stepBaseShape,
@@ -2186,6 +2232,7 @@ export const transcriptItemSchema = z.strictObject({
   type: z.enum([
     "message",
     "reasoning",
+    "decision",
     "tool-call",
     "tool-result",
     "artifact",

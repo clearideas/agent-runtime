@@ -738,19 +738,12 @@ def discriminated(key: str, *models: type[ZodModel]) -> Any:
             "message": f"Invalid discriminator value. Expected {expected}",
         }
 
+    def expected_object(value: Any) -> Issue:
+        return {"code": "invalid_type", **invalid_type("object", value)}
+
     def check(value: Any) -> Any:
         if not isinstance(value, dict):
-            issue = invalid_type("object", value)
-            fail(
-                [
-                    {
-                        "code": "invalid_type",
-                        "expected": "object",
-                        "path": [],
-                        "message": issue["message"],
-                    }
-                ]
-            )
+            fail([expected_object(value)])
         tag = value.get(key, _UNDEFINED)
         if not isinstance(tag, str) or tag not in tags:
             fail([no_match()])
@@ -762,7 +755,7 @@ def discriminated(key: str, *models: type[ZodModel]) -> Any:
     return Annotated[
         Any,
         WrapValidator(lambda value, _handler: check(value)),
-        ZodMeta(lambda: [invalid_type("object", _UNDEFINED)]),
+        ZodMeta(lambda: [expected_object(_UNDEFINED)]),
     ]
 
 

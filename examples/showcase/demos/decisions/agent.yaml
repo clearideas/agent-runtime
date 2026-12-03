@@ -1,0 +1,35 @@
+schemaVersion: "1.0"
+id: ticket-routing
+name: Route a support ticket
+variables:
+  - key: ticket
+    type: string
+    value: I was charged twice for my subscription.
+steps:
+  - id: classify
+    type: decision
+    decisionModel: { ref: triage }
+    input: { fromVariable: ticket }
+    question:
+      type: choice
+      instructions: Which team owns the next action on this ticket?
+      criteria:
+        billing: Duplicate charges, invoices, refunds, or payment corrections.
+        technical: Product errors, outages, or bugs requiring investigation.
+        review: More information is needed to assign an owner.
+    outputVariable: route
+  - id: billing-handoff
+    type: sub-run
+    when: route.choice == "billing" && route.probabilities.billing >= 0.80
+    manifestRef: billing
+    variableMappings: { ticket: ticket }
+  - id: technical-handoff
+    type: sub-run
+    when: route.choice == "technical" && route.probabilities.technical >= 0.80
+    manifestRef: technical
+    variableMappings: { ticket: ticket }
+  - id: manual-review
+    type: sub-run
+    when: route.probabilities.billing < 0.80 && route.probabilities.technical < 0.80
+    manifestRef: review
+    variableMappings: { ticket: ticket }

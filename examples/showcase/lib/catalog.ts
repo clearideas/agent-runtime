@@ -1,4 +1,5 @@
 /** The showcase gallery, in the order the demos are best explored. */
+import { decisions } from "../demos/decisions/host.ts";
 import { dataChat } from "../demos/data-chat/host.ts";
 import { documentChat } from "../demos/document-chat/host.ts";
 import { documentLibrary } from "../demos/document-library/host.ts";
@@ -15,6 +16,7 @@ export const demos: ShowcaseDemo[] = [
   guardrails,
   documentLibrary,
   orchestration,
+  decisions,
   longInvestigation,
   dataChat,
   documentChat,

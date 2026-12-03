@@ -30,6 +30,7 @@ from ._zod import (
     record,
     string,
     tag,
+    too_big,
     union,
     validate,
 )
@@ -628,6 +629,49 @@ class LoopStep(StepBase):
     steps: array(lazy(lambda: AgentStep))
 
 
+class DecisionRef(ZodModel):
+    ref: NonEmpty
+
+
+class DecisionVariable(ZodModel):
+    fromVariable: VariablePath
+
+
+class DecisionLiteral(ZodModel):
+    literal: JsonValue
+
+
+class BooleanQuestion(ZodModel):
+    type: tag("boolean")
+    instructions: NonEmpty
+
+
+class ChoiceQuestion(ZodModel):
+    type: tag("choice")
+    instructions: NonEmpty
+    criteria: record(AgentVariableKey, NonEmpty)
+
+    @classmethod
+    def refine(cls, question):
+        return [] if 2 <= len(question["criteria"]) <= 255 else [custom("Supply 2–255 choices.", ["criteria"])]
+
+
+class ScoreQuestion(ZodModel):
+    type: tag("score")
+    instructions: NonEmpty
+    criteria: array(NonEmpty, min=2, refine=lambda levels: [too_big("array", 10, True)] if len(levels) > 10 else [])
+
+
+DecisionQuestion = discriminated("type", BooleanQuestion, ChoiceQuestion, ScoreQuestion)
+
+
+class DecisionStep(StepBase):
+    type: tag("decision")
+    decisionModel: DecisionRef
+    input: union(DecisionVariable, DecisionLiteral)
+    question: DecisionQuestion
+
+
 class WebhookStep(StepBase):
     type: tag("webhook")
     url: string(url=True)
@@ -669,7 +713,7 @@ class CodeStep(StepBase):
     sandbox: optional(enum("run", "step")) = None
 
 
-AgentStep = discriminated("type", PromptStep, LoopStep, WebhookStep, ApprovalStep, SubRunStep, CodeStep)
+AgentStep = discriminated("type", PromptStep, LoopStep, DecisionStep, WebhookStep, ApprovalStep, SubRunStep, CodeStep)
 
 
 # ─── Messages declaration ───────────────────────────────────────────────────
@@ -1163,7 +1207,7 @@ IsoDateTime = string(datetime=True)
 
 class TranscriptItem(ZodModel):
     id: NonEmpty
-    type: enum("message", "reasoning", "tool-call", "tool-result", "artifact", "error")
+    type: enum("message", "reasoning", "decision", "tool-call", "tool-result", "artifact", "error")
     role: optional(enum("system", "user", "assistant", "tool")) = None
     content: array(ContentPart)
     createdAt: IsoDateTime

@@ -54,6 +54,7 @@ describe("host composition", () => {
     expect(resolved.map((executor) => executor.type).sort()).toEqual([
       "approval",
       "code",
+      "decision",
       "loop",
       "prompt",
       "sub-run",

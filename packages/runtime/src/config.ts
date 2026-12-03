@@ -326,6 +326,21 @@ export const agentRuntimeConfigSchema = z
   .strictObject({
     version: z.literal(AGENT_RUNTIME_CONFIG_SCHEMA_VERSION),
     providers: z.record(nameSchema, providerDefinitionSchema).default({}),
+    decisionModels: z
+      .record(
+        nameSchema,
+        z.discriminatedUnion("provider", [
+          z.strictObject({
+            provider: z.literal("openai"),
+            model: z.literal("gpt-6-luna"),
+          }),
+          z.strictObject({
+            provider: z.literal("typesafe"),
+            model: z.string().min(1),
+          }),
+        ]),
+      )
+      .optional(),
     models: z.record(nameSchema, configuredModelDefinitionSchema).default({}),
     connections: z
       .record(nameSchema, mcpConnectionDefinitionSchema)

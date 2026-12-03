@@ -69,7 +69,7 @@ from .messages import (
     without_messages_view,
 )
 from .policies import merge_execution_policies, resolve_step_policies
-from .ports import ResolvedWorkspace, crypto_id_generator, restrict_workspace, system_clock
+from .ports import DecisionAdapter, ResolvedWorkspace, crypto_id_generator, restrict_workspace, system_clock
 from .state import apply_state_patch, snapshot_state
 from .version import RUNTIME_VERSION
 
@@ -147,6 +147,7 @@ class StepExecutionContext:
     execution_key: str | None = None
     step_results: list[JsonObject] | None = None
     signal: AbortSignal | None = None
+    decisions: DecisionAdapter | None = field(default=None, kw_only=True)
     model: Any = None
     tools: Any = None
     artifacts: Any = None
@@ -173,6 +174,7 @@ class StepExecutionContext:
 @dataclass
 class StepPreflightContext:
     manifest: JsonObject
+    decisions: DecisionAdapter | None = field(default=None, kw_only=True)
     model: Any = None
     tools: Any = None
     artifacts: Any = None
@@ -789,6 +791,7 @@ class AgentRuntimeDependencies:
     step_executors: Iterable[Any]
     agent_manifest_source: Any = None
     event_sinks: list[Any] = field(default_factory=list)
+    decisions: DecisionAdapter | None = field(default=None, kw_only=True)
     model: Any = None
     tools: Any = None
     artifacts: Any = None
@@ -1699,6 +1702,7 @@ class AgentRuntime:
                 history=self._history_context(run_id, selection),
                 step_results=copy.deepcopy(step_results),
                 signal=signal,
+                decisions=deps.decisions,
                 model=deps.model,
                 tools=deps.tools,
                 artifacts=deps.artifacts,
@@ -1813,6 +1817,7 @@ class AgentRuntime:
         visit(manifest["steps"])
         context = StepPreflightContext(
             manifest=manifest,
+            decisions=deps.decisions,
             model=deps.model,
             tools=deps.tools,
             artifacts=deps.artifacts,
@@ -2048,6 +2053,7 @@ class AgentRuntime:
             variables=snapshot_state({**child["variables"]}),
             step_results=copy.deepcopy(child["stepResults"]),
             signal=child["signal"],
+            decisions=deps.decisions,
             model=deps.model,
             tools=deps.tools,
             artifacts=deps.artifacts,

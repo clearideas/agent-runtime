@@ -7,6 +7,8 @@ description: Configure hosted providers, reusable model profiles, local models, 
 
 ## Built-in providers
 
+For decision steps, configure [decision model bindings](./decisions.md) separately. A host can bind Luna, Jev, or both.
+
 The runtime includes AI SDK drivers for:
 
 | Provider name        | Driver               | Default environment variable   |

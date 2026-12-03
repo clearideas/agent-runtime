@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: classify-ticket
+name: Classify a support ticket
+variables:
+  - key: ticket
+    type: string
+    value: I was charged twice for my subscription.
+steps:
+  - id: classify
+    type: decision
+    decisionModel: { ref: triage }
+    input: { fromVariable: ticket }
+    question:
+      type: choice
+      instructions: Which team owns the next action?
+      criteria:
+        billing: Charges, invoices, and refunds.
+        technical: Errors, outages, and bugs.
+        review: More information is needed to assign an owner.
+    outputVariable: route
+    includeInFinalOutput: true

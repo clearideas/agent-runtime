@@ -1,5 +1,12 @@
 # @clearideas/agent-runtime-step-loop
 
+## 1.1.0
+
+### Patch Changes
+
+- @clearideas/agent-runtime-contracts@1.1.0
+  - @clearideas/agent-runtime-core@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes

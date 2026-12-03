@@ -95,6 +95,7 @@ export default defineConfig({
           { text: "Showcase", link: "/showcase" },
           { text: "Core concepts", link: "/concepts" },
           { text: "Build agents", link: "/build-agents" },
+          { text: "Decisions", link: "/decisions" },
           { text: "Three examples", link: "/examples" },
         ],
       },

@@ -4,6 +4,7 @@ import { environmentRows, isolationBanner } from "./lib/environment-view.js";
 
 // Small static diagrams. Motion is saved for the demos themselves.
 const illustrations = {
+  decisions: `<path class="line" d="M45 60 H111 M111 60 L155 26 H194 M111 60 H194 M111 60 L155 94 H194"/><circle class="accent" cx="45" cy="60" r="9"/><rect class="good" x="194" y="18" width="76" height="16" rx="4"/><rect class="box" x="194" y="52" width="51" height="16" rx="4"/><rect class="box" x="194" y="86" width="33" height="16" rx="4"/>`,
   "repo-mechanic": `
     <rect class="box" x="40" y="22" width="90" height="76" rx="8"/>
     <rect class="faint" x="52" y="36" width="60" height="6" rx="3"/>
