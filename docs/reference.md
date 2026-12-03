@@ -343,6 +343,7 @@ limits before it would fail.
   version: "1.0";
   providers: Record<string, ProviderDefinition>;
   models: Record<string, ConfiguredModelDefinition>;
+  decisionModels?: Record<string, {provider: "openai"; model: "gpt-6-luna"} | {provider: "typesafe"; model: string}>;
   connections: Record<string, McpConnectionDefinition>;
   workspaces: Record<string, WorkspaceDefinition>;
   sandbox?: SandboxDefinition;
@@ -435,6 +436,8 @@ points and may return an opaque token; `version()` names a read-only input's
 state. See [Workspaces](./workspaces.md#step-commit-points).
 
 ## Step executors
+
+The [decision executor](./decisions.md) evaluates one choice, boolean or score question. It resolves `decisionModel.ref` against the host configuration, reads the explicit `input`, and writes the answer to `outputVariable` for downstream conditions.
 
 A `StepExecutor` receives a `StepExecutionContext`. The members that matter
 for durable execution:

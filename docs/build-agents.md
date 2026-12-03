@@ -5,7 +5,7 @@ description: Build prompt chains, conditional routes, loops, tool-using agents, 
 
 # Build agents
 
-Agent manifests support prompt chains, conditions, loops, tools, approvals,
+Agent manifests support prompt chains, decisions, conditions, loops, tools, approvals,
 webhooks, code steps, and sub-runs. The examples use the same manifest format
 for CLI, embedded, and remote execution.
 
@@ -37,13 +37,13 @@ Replace this model with a
 
 Agent manifests combine these building blocks:
 
-| Building block        | Manifest feature                               |
-| --------------------- | ---------------------------------------------- |
-| Model calls           | `prompt` steps                                 |
-| Run state             | variables and `outputVariable`                 |
-| Decisions             | `when` conditions                              |
-| Repetition            | collection and goal `loop` steps               |
-| External capabilities | tools, approvals, webhooks, code, and sub-runs |
+| Building block        | Manifest feature                                  |
+| --------------------- | ------------------------------------------------- |
+| Model calls           | `prompt` steps                                    |
+| Run state             | variables and `outputVariable`                    |
+| Decisions             | `decision` steps and downstream `when` conditions |
+| Repetition            | collection and goal `loop` steps                  |
+| External capabilities | tools, approvals, webhooks, code, and sub-runs    |
 
 ::: tip Variables store run state
 Variables are available to later steps, included in checkpoints, and restored
@@ -132,7 +132,7 @@ model call.
 
 ## Conditional routing
 
-Conditions select steps using the current variable state.
+Conditions select steps using the current variable state. For a bounded classification, use a [decision step](./decisions.md) to evaluate the criteria and write probabilities into that state.
 
 <div class="runtime-flow">
   <div><strong>Classify</strong></div>

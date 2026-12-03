@@ -70,5 +70,8 @@
     "agents",
     "agent-runtime",
     "workflows"
-  ]
+  ],
+  "optionalDependencies": {
+    "@ai-sdk/typesafe-ai": "3.0.46"
+  }
 }

@@ -13,6 +13,7 @@ DEMO_ORDER = [
     "guardrails",
     "document-library",
     "orchestration",
+    "decisions",
     "long-investigation",
     "data-chat",
     "document-chat",

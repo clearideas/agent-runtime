@@ -10,6 +10,7 @@ from .config import ComposeRuntimeOptions, WorkspaceCompositionOptions, compose_
 from .contracts import parse_agent_manifest
 from .core import AgentRuntime
 from .core.messages import MessagesOptions
+from .steps.decision import DecisionStepExecutor
 from .steps.loop import LoopStepExecutor
 from .steps.prompt import PromptMessageHistoryCompactor, PromptStepExecutor
 from .steps.standard import ApprovalStepExecutor, CodeStepExecutor, SubRunStepExecutor
@@ -84,12 +85,13 @@ def create_agent_runtime(
             PromptStepExecutor(),
             LoopStepExecutor(),
             ApprovalStepExecutor(),
+            DecisionStepExecutor(),
             CodeStepExecutor(),
             SubRunStepExecutor(),
         ],
         "condition_evaluator": JexlConditionEvaluator(),
     }
-    for name in ("model", "tools", "workspaces", "run_sandbox"):
+    for name in ("decisions", "model", "tools", "workspaces", "run_sandbox"):
         value = getattr(adapters, name)
         if value is not None:
             dependencies[name] = value

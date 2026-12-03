@@ -207,6 +207,16 @@ class ContextSummarizerAdapter(Protocol):
     ) -> JsonObject: ...
 
 
+class DecisionAdapter(Protocol):
+    """Resolve host binding names and evaluate one bounded question per call."""
+
+    def has(self, ref: str) -> bool: ...
+
+    async def decide(
+        self, *, ref: str, input: Any, question: JsonObject, signal: AbortSignal | None = None
+    ) -> JsonObject: ...
+
+
 class ModelAdapter(Protocol):
     """``generate(request) -> ModelResult``; ``stream`` and ``describe_model`` are optional.
 

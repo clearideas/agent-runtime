@@ -21,6 +21,7 @@ import {
 import { LoopStepExecutor } from "@clearideas/agent-runtime-step-loop";
 import {
   ApprovalStepExecutor,
+  DecisionStepExecutor,
   CodeStepExecutor,
   SubRunStepExecutor,
 } from "@clearideas/agent-runtime-step-standard";
@@ -77,6 +78,7 @@ export const createAgentRuntime = (
       new PromptStepExecutor(),
       new LoopStepExecutor(),
       new ApprovalStepExecutor(),
+      new DecisionStepExecutor(),
       new CodeStepExecutor(),
       new SubRunStepExecutor(),
     ],

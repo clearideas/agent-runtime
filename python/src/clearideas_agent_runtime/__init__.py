@@ -32,6 +32,7 @@ _EAGER = (
     "core",
     "execution",
     "sandbox",
+    "steps.decision",
     "steps.loop",
     "steps.prompt",
     "steps.standard",
@@ -96,6 +97,7 @@ if TYPE_CHECKING:
     from .models.providers import create_model_factory
     from .models.pydantic_ai import *
     from .sandbox import *
+    from .steps.decision import *
     from .steps.loop import *
     from .steps.prompt import *
     from .steps.standard import *

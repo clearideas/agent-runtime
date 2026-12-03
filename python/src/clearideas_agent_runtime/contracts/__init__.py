@@ -44,6 +44,7 @@ run_ledger_schema = schemas.RunLedger
 step_history_schema = schemas.StepHistory
 prompt_message_schema = schemas.PromptMessage
 agent_workspace_binding_schema = schemas.AgentWorkspaceBinding
+decision_question_schema = schemas.DecisionQuestion
 agent_step_schema = schemas.AgentStep
 agent_messages_declaration_schema = schemas.AgentMessagesDeclaration
 agent_manifest_schema = schemas.AgentManifestSchema
@@ -165,6 +166,7 @@ __all__ = [
     "context_policy_schema",
     "conversation_messages_input_schema",
     "conversation_messages_schema",
+    "decision_question_schema",
     "execution_policies_schema",
     "is_safe_variable_path",
     "json_object_schema",

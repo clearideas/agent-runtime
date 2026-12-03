@@ -1,0 +1,5 @@
+version: "1.0"
+decisionModels:
+  triage:
+    provider: typesafe
+    model: jev-latest

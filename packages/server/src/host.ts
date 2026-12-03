@@ -41,6 +41,7 @@ import type {
   ConnectionCredentialProvider,
   ContextSummarizerAdapter,
   EventSink,
+  DecisionAdapter,
   ModelAdapter,
   RunSandboxProvider,
   RunStore,
@@ -58,6 +59,7 @@ import {
 } from "@clearideas/agent-runtime-step-prompt";
 import {
   ApprovalStepExecutor,
+  DecisionStepExecutor,
   CodeStepExecutor,
   SubRunStepExecutor,
   WebhookStepExecutor,
@@ -69,6 +71,7 @@ export interface HostRuntime {
   shutdown?: () => void | Promise<void>;
   runStore?: RunStore;
   artifactStore?: ArtifactStore;
+  decisions?: DecisionAdapter;
   model?: ModelAdapter;
   tools?: ToolAdapter;
   connectionCredentials?: ConnectionCredentialProvider;
@@ -184,6 +187,14 @@ export const validateHostRuntime = (runtime: HostRuntime): HostRuntime => {
       "Runtime artifactStore must implement ArtifactStore.put() and get().",
     );
   }
+  if (
+    runtime.decisions &&
+    (!adapterMethod(runtime.decisions, "has") ||
+      !adapterMethod(runtime.decisions, "decide"))
+  )
+    throw new Error(
+      "Runtime decisions must implement DecisionAdapter.has() and decide().",
+    );
   if (runtime.model && !adapterMethod(runtime.model, "generate"))
     throw new Error("Runtime model must implement ModelAdapter.generate().");
   if (
@@ -278,6 +289,7 @@ const normalizeRuntime = (runtime: HostRuntimeModule): HostRuntime => ({
   ...((runtime.model ?? runtime.modelAdapter)
     ? { model: runtime.model ?? runtime.modelAdapter }
     : {}),
+  ...(runtime.decisions ? { decisions: runtime.decisions } : {}),
   ...((runtime.tools ?? runtime.toolAdapter)
     ? { tools: runtime.tools ?? runtime.toolAdapter }
     : {}),
@@ -336,6 +348,7 @@ const normalizeRuntime = (runtime: HostRuntimeModule): HostRuntime => ({
 });
 
 const defaultStepExecutors = (trust: HostTrustMode): StepExecutor[] => [
+  new DecisionStepExecutor(),
   new PromptStepExecutor(),
   new LoopStepExecutor(),
   // Only a local operator's own manifests may reach arbitrary webhook
@@ -602,6 +615,7 @@ export const hostRuntimeDependencies = (
   conditionEvaluator: new JexlConditionEvaluator(),
   eventSinks: [...(options.eventSinks ?? []), ...(runtime.eventSinks ?? [])],
   ...(runtime.model ? { model: runtime.model } : {}),
+  ...(runtime.decisions ? { decisions: runtime.decisions } : {}),
   ...(runtime.tools ? { tools: runtime.tools } : {}),
   ...(runtime.approvals ? { approvals: runtime.approvals } : {}),
   ...(runtime.sandbox ? { sandbox: runtime.sandbox } : {}),

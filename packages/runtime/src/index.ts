@@ -1,5 +1,8 @@
 import type { AgentManifest } from "@clearideas/agent-runtime-contracts";
-import type { AgentRuntimeMessagesOptions } from "@clearideas/agent-runtime-core";
+import type {
+  AgentRuntimeMessagesOptions,
+  DecisionAdapter,
+} from "@clearideas/agent-runtime-core";
 import type {
   ConnectionCredentialProvider,
   ModelAdapter,
@@ -122,7 +125,9 @@ import {
   createConfiguredWorkspaceProvider,
 } from "./workspaces.js";
 
+import { configuredDecisions } from "./decisions.js";
 export interface ComposedRuntime {
+  decisions?: DecisionAdapter;
   model?: ModelAdapter;
   /** Remote MCP connections and workspace tools, routed by name. */
   tools?: ToolAdapter;
@@ -314,6 +319,9 @@ export const composeRuntime = (
       ? createConfiguredMessagesOptions(config, context)
       : undefined;
   return {
+    ...(config.decisionModels
+      ? { decisions: configuredDecisions(config.decisionModels, context) }
+      : {}),
     ...(model ? { model } : {}),
     ...(tools ? { tools } : {}),
     ...(workspaces ? { workspaces } : {}),

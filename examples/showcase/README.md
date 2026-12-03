@@ -5,16 +5,17 @@ on a hosted server. Each demo executes an agent manifest and visualizes the
 runtime's event stream. Every page also shows the manifest, host configuration,
 and integration code used by the example.
 
-| Demo                   | What it shows                                                                                                                     |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Repo Mechanic**      | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, a code step, and sync-back                 |
-| **Durable Runs**       | Approval, a token limit, and a provider outage pause the run; resume it, restart from a step's snapshot, or edit the agent        |
-| **Guardrails**         | Scripted unauthorized actions tested against configuration, tool digests, path and argument rules, a hook, and the sandbox        |
-| **Document Library**   | A read-only workspace with visibility globs, an image passed to the model as an artifact, and an MCP ticket tool                  |
-| **Orchestration**      | A parallel wave, a condition, a collection loop, and a goal loop, in this process or in a separate worker process                 |
-| **Long Investigation** | An investigation that processes logs and a runbook larger than its input limit, using context pruning or summarization            |
-| **Data Chat**          | A chat, one run per message: moderation, data read and charts rendered in the sandbox, and a signed history the browser keeps     |
-| **Document Chat**      | A chat about a Word document: each revision is a real .docx written in the sandbox, kept in a workspace per conversation, by turn |
+| Demo                       | What it shows                                                                                                                                                                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Repo Mechanic**          | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, a code step, and sync-back                                                                                                                             |
+| **Durable Runs**           | Approval, a token limit, and a provider outage pause the run; resume it, restart from a step's snapshot, or edit the agent                                                                                                                    |
+| **Guardrails**             | Scripted unauthorized actions tested against configuration, tool digests, path and argument rules, a hook, and the sandbox                                                                                                                    |
+| **Document Library**       | A read-only workspace with visibility globs, an image passed to the model as an artifact, and an MCP ticket tool                                                                                                                              |
+| **Route a support ticket** | A decision, its probabilities and the conditional handoff. Scripted runs require no credentials. For Live, use an isolated showcase, set OPENAI_API_KEY for Luna, or set SHOWCASE_DECISION_PROVIDER=typesafe and TYPESAFE_AI_API_KEY for Jev. |
+| **Orchestration**          | A parallel wave, a condition, a collection loop, and a goal loop, in this process or in a separate worker process                                                                                                                             |
+| **Long Investigation**     | An investigation that processes logs and a runbook larger than its input limit, using context pruning or summarization                                                                                                                        |
+| **Data Chat**              | A chat, one run per message: moderation, data read and charts rendered in the sandbox, and a signed history the browser keeps                                                                                                                 |
+| **Document Chat**          | A chat about a Word document: each revision is a real .docx written in the sandbox, kept in a workspace per conversation, by turn                                                                                                             |
 
 The example targets Agent Runtime **1.0** and uses a separate lockfile. It installs the runtime from this repository
 (`file:../../packages/...`), so build the repository first: run `npm ci` and

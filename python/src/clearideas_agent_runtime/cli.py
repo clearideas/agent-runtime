@@ -32,6 +32,7 @@ from .contracts import parse, parse_agent_variable_overrides, run_limits_schema
 from .core import AgentRuntime
 from .core.messages import MessagesOptions
 from .execution import EXECUTION_PROTOCOL_VERSION, parse_worker_invocation, serialize_worker_message
+from .steps.decision import DecisionStepExecutor
 from .steps.loop import LoopStepExecutor
 from .steps.prompt import PromptMessageHistoryCompactor, PromptStepExecutor
 from .steps.standard import ApprovalStepExecutor, CodeStepExecutor, SubRunStepExecutor
@@ -214,12 +215,13 @@ def _runtime(manifest: JsonObject, config: JsonObject, host: JsonObject, depende
             PromptStepExecutor(),
             LoopStepExecutor(),
             ApprovalStepExecutor(),
+            DecisionStepExecutor(),
             CodeStepExecutor(),
             SubRunStepExecutor(),
         ],
         "condition_evaluator": JexlConditionEvaluator(),
     }
-    for name in ("model", "tools", "workspaces", "run_sandbox"):
+    for name in ("decisions", "model", "tools", "workspaces", "run_sandbox"):
         value = getattr(composed, name)
         if value is not None:
             values[name] = value

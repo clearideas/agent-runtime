@@ -7,6 +7,7 @@ from typing import Any
 
 from .._js import json as js_json
 from .._js.errors import Error
+from ..core.ports import DecisionAdapter
 from ..sandbox.policy import BUILTIN_READ_TOOLS, BUILTIN_WORKSPACE_TOOLS, SHELL_TOOL_NAME
 from .composite_tools import CompositeToolAdapter
 from .mcp_tools import create_configured_tool_adapter
@@ -31,6 +32,7 @@ JsonObject = dict[str, Any]
 class ComposedRuntime:
     """Adapters to pass to ``AgentRuntime`` (``model``, ``tools``, ``workspaces``, ``run_sandbox``, ``messages``)."""
 
+    decisions: DecisionAdapter | None = field(default=None, kw_only=True)
     model: Any = None
     tools: Any = None
     workspaces: Any = None
@@ -160,4 +162,9 @@ def compose_runtime(
     adapters = [adapter for adapter in (connection_tools, workspace_tools) if adapter is not None]
     tools = CompositeToolAdapter(adapters) if len(adapters) > 1 else (adapters[0] if adapters else None)
     messages = create_configured_messages_options(config, context) if options.messages else None
-    return ComposedRuntime(model=model, tools=tools, workspaces=workspaces, run_sandbox=run_sandbox, messages=messages)
+    from .decisions import ConfiguredDecisions
+
+    decisions = ConfiguredDecisions(config["decisionModels"], context) if config.get("decisionModels") else None
+    return ComposedRuntime(
+        decisions=decisions, model=model, tools=tools, workspaces=workspaces, run_sandbox=run_sandbox, messages=messages
+    )

@@ -45,7 +45,7 @@ checkpoint contract 1.1. Runs can resume across TypeScript and Python hosts.
 
 ## Run the showcase
 
-Explore eight end-to-end demos with workspaces, sandbox commands, approvals,
+Explore nine end-to-end demos with decision routing, workspaces, sandbox commands, approvals,
 checkpoints, MCP tools, remote execution and context management. Scripted mode
 needs no API key.
 

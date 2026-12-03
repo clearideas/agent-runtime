@@ -1,0 +1,29 @@
+[
+  {
+    "title": "Duplicate charge",
+    "text": "I was charged twice for my subscription.",
+    "probabilities": {
+      "billing": 0.96,
+      "technical": 0.01,
+      "review": 0.03
+    }
+  },
+  {
+    "title": "Product error",
+    "text": "The report export returns a server error every time.",
+    "probabilities": {
+      "billing": 0.01,
+      "technical": 0.97,
+      "review": 0.02
+    }
+  },
+  {
+    "title": "Ambiguous ticket",
+    "text": "My renewal failed and now the dashboard won't load.",
+    "probabilities": {
+      "billing": 0.46,
+      "technical": 0.44,
+      "review": 0.1
+    }
+  }
+]

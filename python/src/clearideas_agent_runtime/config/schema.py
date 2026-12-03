@@ -79,6 +79,19 @@ class ProviderDefinition(ZodModel):
     supportsStructuredOutputs: optional(Bool) = None
 
 
+class LunaBinding(ZodModel):
+    provider: tag("openai")
+    model: literal("gpt-6-luna")
+
+
+class JevBinding(ZodModel):
+    provider: tag("typesafe")
+    model: string(min=1)
+
+
+DecisionBinding = discriminated("provider", LunaBinding, JevBinding)
+
+
 class ConfiguredModelDefinition(ZodModel):
     provider: Name
     model: NonEmpty
@@ -311,6 +324,7 @@ def built_in_provider_definition(name: str) -> JsonObject | None:
 class AgentRuntimeConfig(ZodModel):
     version: literal(AGENT_RUNTIME_CONFIG_SCHEMA_VERSION)
     providers: record(Name, ProviderDefinition) = {}
+    decisionModels: optional(record(Name, DecisionBinding)) = None
     models: record(Name, ConfiguredModelDefinition) = {}
     connections: record(Name, McpConnectionDefinition) = {}
     workspaces: record(Name, WorkspaceDefinition) = {}
