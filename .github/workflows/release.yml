@@ -282,6 +282,8 @@ jobs:
 
       - name: Build documentation site
         run: npm run docs:build
+        env:
+          VITE_SHOWCASE_URL: ${{ vars.SHOWCASE_URL }}
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1

@@ -1,5 +1,27 @@
 # @clearideas/agent-runtime
 
+## 1.1.0
+
+### Minor Changes
+
+- 927c0d0: Add configurable Luna and Jev decision steps for choice, boolean probability, and rubric scoring. Includes a ticket-routing showcase and guide.
+
+  The TypeScript Decisions adapter pins AI SDK 7.0.189. The language-model adapter keeps its historical SDK compatibility coverage.
+
+### Patch Changes
+
+- @clearideas/agent-runtime-condition-jexl@1.1.0
+  - @clearideas/agent-runtime-contracts@1.1.0
+  - @clearideas/agent-runtime-core@1.1.0
+  - @clearideas/agent-runtime-execution@1.1.0
+  - @clearideas/agent-runtime-model-ai-sdk@1.1.0
+  - @clearideas/agent-runtime-config@1.1.0
+  - @clearideas/agent-runtime-sandbox@1.1.0
+  - @clearideas/agent-runtime-step-loop@1.1.0
+  - @clearideas/agent-runtime-step-prompt@1.1.0
+  - @clearideas/agent-runtime-step-standard@1.1.0
+  - @clearideas/agent-runtime-store-local@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes

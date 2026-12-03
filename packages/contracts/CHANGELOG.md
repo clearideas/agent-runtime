@@ -1,5 +1,9 @@
 # @clearideas/agent-runtime-contracts
 
+## 1.1.0
+
+No changes in this release.
+
 ## 1.0.2
 
 No changes in this release.
