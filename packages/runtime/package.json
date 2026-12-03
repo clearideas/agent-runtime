@@ -49,7 +49,7 @@
     "@clearideas/agent-runtime-sandbox": "1.0.2",
     "@clearideas/agent-runtime-store-local": "1.0.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "ai": "^7.0.184",
+    "ai": "7.0.189",
     "yaml": "^2.9.1",
     "zod": "^4.6.6"
   },

@@ -167,20 +167,31 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Select the compatibility SDK in workspace manifests
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; for (const directory of ["packages/model-ai-sdk", "packages/runtime"]) { const file = `${directory}/package.json`; const manifest = JSON.parse(fs.readFileSync(file, "utf8")); manifest.dependencies.ai = process.env.EXPECTED_AI_VERSION; fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n"); }'
-        env:
-          EXPECTED_AI_VERSION: ${{ matrix.ai }}
-      - name: Install the selected AI SDK without changing the lockfile
-        run: npm install --no-save --package-lock=false --ignore-scripts ai@${{ matrix.ai }}
+      # Vary the language-model adapter's SDK while testing Decisions on its
+      # declared version. Older tool/media SDKs predate experimental_decide.
+      - name: Select the language-model adapter's compatibility SDK
+        run: npm pkg set "dependencies.ai=${{ matrix.ai }}" --workspace @clearideas/agent-runtime-model-ai-sdk
+      - name: Install the selected SDK without changing the lockfile
+        run: npm install --no-save --package-lock=false --ignore-scripts
       - run: npm run build
-      - name: Require the selected SDK version
-        run: >-
-          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; import { createRequire } from "node:module"; import path from "node:path"; for (const directory of ["packages/model-ai-sdk", "packages/runtime"]) { const require = createRequire(path.resolve(directory, "package.json")); assert.equal(JSON.parse(fs.readFileSync(require.resolve("ai/package.json"), "utf8")).version, process.env.EXPECTED_AI_VERSION, directory); }'
+      - name: Verify the SDK resolved by each adapter
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
+          import { resolve } from "node:path";
+          for (const directory of ["packages/model-ai-sdk", "packages/runtime"]) {
+            const require = createRequire(resolve(directory, "package.json"));
+            const expected = directory === "packages/runtime"
+              ? require("./package.json").dependencies.ai
+              : process.env.EXPECTED_AI_VERSION;
+            assert.equal(require("ai/package.json").version, expected, directory);
+          }
+          JS
         env:
           EXPECTED_AI_VERSION: ${{ matrix.ai }}
       - run: npm test --workspace @clearideas/agent-runtime-model-ai-sdk
+      - run: npm test --workspace @clearideas/agent-runtime -- src/decision.test.ts
 
   sandbox-linux:
     name: Linux workspace and sandbox execution
