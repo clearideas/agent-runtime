@@ -1,5 +1,19 @@
 # @clearideas/agent-runtime-cli
 
+## 1.1.2
+
+### Patch Changes
+
+- Describe Agent Runtime as an embeddable agent harness in the package READMEs
+  shown on npm and PyPI. No runtime behavior changes.
+- @clearideas/agent-runtime-contracts@1.1.2
+  - @clearideas/agent-runtime-core@1.1.2
+  - @clearideas/agent-runtime-execution@1.1.2
+  - @clearideas/agent-runtime-config@1.1.2
+  - @clearideas/agent-runtime-server@1.1.2
+  - @clearideas/agent-runtime-store-local@1.1.2
+  - @clearideas/agent-runtime-store-sqlite@1.1.2
+
 ## 1.1.1
 
 ### Patch Changes

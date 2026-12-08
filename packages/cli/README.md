@@ -1,7 +1,10 @@
 # Clear Ideas Agent Runtime CLI
 
-The `agent-runtime` CLI validates and runs agent manifests, resumes stored
-runs, inspects events, starts worker processes, and serves manifests over an
+The command-line host for
+[Agent Runtime](https://www.npmjs.com/package/@clearideas/agent-runtime), an
+open-source agent harness you embed in your own application. The
+`agent-runtime` CLI validates and runs agent manifests, resumes stored runs,
+inspects events, starts worker processes, and serves manifests over an
 OpenAI-compatible API.
 
 Install it in a project and run it with `npx`:

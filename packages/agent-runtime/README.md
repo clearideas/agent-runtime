@@ -1,8 +1,29 @@
 # `@clearideas/agent-runtime`
 
-The standalone TypeScript runtime for portable, declarative agents. Run agents
-locally, inside an application, or through a remote execution engine while
-retaining control of providers, credentials, tools, state, and compute.
+An open-source agent harness you embed in your own application.
+
+Every team that puts agents into a product ends up building a harness: the
+tool loop, a sandbox for files and commands, context compaction, retries,
+approvals, resume after a crash, and a permission check on every call. Agent
+Runtime is that harness. You describe the agent in a manifest, and the runtime
+runs it under the permissions your application grants.
+
+- **You don't write the loop.** The runtime runs the tool loop, retries
+  provider errors, repairs invalid output and manages context. One prompt with
+  one tool is a complete agent; prompts, decisions, loops, approvals, code and
+  sub-runs are there when you need them.
+- **Your application holds the authority.** A manifest can only narrow what
+  the host grants. Hooks authorize every connection, tool call, workspace and
+  command; MCP tool definitions can be pinned; workspace commands run in a
+  per-run sandbox and are recorded.
+- **Recovery never guesses.** The runtime checkpoints after every model
+  response and tool result and resumes inside the running step. Tool calls
+  carry idempotency keys, and a command cut off by a crash is not silently run
+  again.
+- **It runs where your application does.** In-process, from the CLI, in a
+  worker process, on remote compute, or behind an OpenAI-compatible API.
+  Checkpoints resume in the
+  [Python runtime](https://pypi.org/project/clearideas-agent-runtime/) too.
 
 [Documentation](https://agent-runtime.clearideas.com/) ·
 [GitHub repository](https://github.com/clearideas/agent-runtime)
