@@ -1,6 +1,6 @@
 [project]
 name = "clearideas-agent-runtime"
-version = "1.1.0"
+version = "1.1.1"
 description = "Python implementation of Clear Ideas Agent Runtime, interoperable with the TypeScript runtime."
 readme = "README.md"
 license = "Apache-2.0"
@@ -27,7 +27,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-providers = ["pydantic-ai-slim[openai,anthropic,google,groq,cohere,xai]>=2.66,<2.67"]
+providers = [
+  "pydantic-ai-slim[openai,anthropic,google,groq,cohere,xai]>=2.66,<2.67",
+  # The provider stack reaches filelock through huggingface-hub.
+  "filelock>=4.3.0; python_version < '3.12' or python_version >= '3.14' or sys_platform != 'emscripten'",
+]
 mcp = ["mcp>=2.3,<3"]
 otel = ["opentelemetry-api>=1.28,<2"]
 all = ["clearideas-agent-runtime[providers,mcp,otel]"]

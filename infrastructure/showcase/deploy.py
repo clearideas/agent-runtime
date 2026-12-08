@@ -55,7 +55,7 @@ with modal.enable_output():
             add_python="3.12",
             ignore=["**/node_modules", "**/.venv", "**/__pycache__", "**/.git"],
         )
-        .pip_install("httpx==0.28.1")
+        .pip_install("httpx==0.29.0")
         .add_local_file(HERE / "gateway.py", "/root/gateway.py", copy=True)
         .build(app)
     )

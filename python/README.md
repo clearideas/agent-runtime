@@ -1,6 +1,6 @@
 # Clear Ideas Agent Runtime (Python)
 
-`clearideas-agent-runtime` is the Python implementation of Agent Runtime 1.1.0.
+`clearideas-agent-runtime` is the Python implementation of Agent Runtime 1.1.1.
 It writes checkpoint contract 1.1 and supports durable run limits, blocked
 runs, restart points, workspace commit points, and cross-language resume with
 the TypeScript runtime.
