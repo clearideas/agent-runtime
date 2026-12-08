@@ -1,23 +1,28 @@
 # Agent Runtime Showcase
 
-Interactive examples of Clear Ideas Agent Runtime 1.0, available locally or
-on a hosted server. Each demo executes an agent manifest and visualizes the
-runtime's event stream. Every page also shows the manifest, host configuration,
-and integration code used by the example.
+Nine interactive demos, each showing one part of the Clear Ideas Agent Runtime
+harness at work on a problem agents run into. Run them
+locally or on a hosted server. Each demo executes an agent manifest and
+visualizes the runtime's event stream. Every page also shows the manifest,
+host configuration, and integration code used by the example.
 
-| Demo                       | What it shows                                                                                                                                                                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Repo Mechanic**          | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, a code step, and sync-back                                                                                                                             |
-| **Durable Runs**           | Approval, a token limit, and a provider outage pause the run; resume it, restart from a step's snapshot, or edit the agent                                                                                                                    |
-| **Guardrails**             | Scripted unauthorized actions tested against configuration, tool digests, path and argument rules, a hook, and the sandbox                                                                                                                    |
-| **Document Library**       | A read-only workspace with visibility globs, an image passed to the model as an artifact, and an MCP ticket tool                                                                                                                              |
-| **Route a support ticket** | A decision, its probabilities and the conditional handoff. Scripted runs require no credentials. For Live, use an isolated showcase, set OPENAI_API_KEY for Luna, or set SHOWCASE_DECISION_PROVIDER=typesafe and TYPESAFE_AI_API_KEY for Jev. |
-| **Orchestration**          | A parallel wave, a condition, a collection loop, and a goal loop, in this process or in a separate worker process                                                                                                                             |
-| **Long Investigation**     | An investigation that processes logs and a runbook larger than its input limit, using context pruning or summarization                                                                                                                        |
-| **Data Chat**              | A chat, one run per message: moderation, data read and charts rendered in the sandbox, and a signed history the browser keeps                                                                                                                 |
-| **Document Chat**          | A chat about a Word document: each revision is a real .docx written in the sandbox, kept in a workspace per conversation, by turn                                                                                                             |
+| Demo                       | The problem                                           | What you see                                                                                                           |
+| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Repo Mechanic**          | Letting an agent change code without trusting it      | It fixes failing tests in a sandboxed copy of the repo, runs only an allowlisted test command, then syncs the fix back |
+| **Durable Runs**           | Long runs get interrupted                             | An approval, a token limit and a provider outage each pause the run; resume it, restart from a step, or edit the agent |
+| **Guardrails**             | Proving the limits actually hold                      | Scripted unauthorized actions, each stopped by configuration, tool integrity, path rules, a host hook or the sandbox   |
+| **Document Library**       | Answering from documents an agent may only partly see | A read-only workspace with visibility rules, an image passed to the model, and an MCP ticket tool                      |
+| **Route a support ticket** | Routing decisions you can audit                       | Every option's probability, the threshold applied, and an unclear ticket sent to manual review                         |
+| **Orchestration**          | Multi-step work is slow one step at a time            | Independent steps in parallel, a condition, and two kinds of loop, in this process or a separate worker                |
+| **Long Investigation**     | Inputs too large for one model call                   | Logs and a runbook bigger than the step's input limit, handled by pruning or summarizing                               |
+| **Data Chat**              | Chat that runs code on your data                      | One run per message: moderation, charts rendered in the sandbox, and a signed history kept by the browser              |
+| **Document Chat**          | Editing a document over a conversation                | Each revision is a real .docx written in the sandbox and kept per conversation, by turn                                |
 
-The example targets Agent Runtime **1.0** and uses a separate lockfile. It installs the runtime from this repository
+For **Live** mode in Route a support ticket, use an isolated showcase and set
+`OPENAI_API_KEY` for Luna, or set `SHOWCASE_DECISION_PROVIDER=typesafe` and
+`TYPESAFE_AI_API_KEY` for Jev. Scripted runs need no credentials.
+
+The example uses a separate lockfile. It installs the runtime from this repository
 (`file:../../packages/...`), so build the repository first: run `npm ci` and
 `npm run build` at the repository root, then `npm ci` here.
 

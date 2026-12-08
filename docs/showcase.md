@@ -1,6 +1,6 @@
 ---
 title: Showcase
-description: Interactive demos of workspaces, durable runs, guardrails, document tools, orchestration, and context management.
+description: Nine interactive demos of the Agent Runtime harness at work, from sandboxed code changes to runs that resume after an outage.
 ---
 
 # Showcase
@@ -11,22 +11,23 @@ import HostedShowcase from './.vitepress/theme/HostedShowcase.vue';
 
 <HostedShowcase />
 
-The showcase is a web app you can run locally or host on a Linux server. Its
-nine demos execute agent manifests and visualize the runtime's event stream.
-Every demo page also shows the manifest, host configuration, and integration
-code used by the example.
+Each of the nine demos shows one part of the harness at work on a problem
+agents run into. Every demo runs a real agent
+manifest, visualizes the runtime's event stream, and shows the manifest, host
+configuration and integration code behind it. All of them run without an API
+key in Scripted mode.
 
-| Demo                       | What it shows                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Repo Mechanic**          | A workspace, the run sandbox, an allowlisted test command, an `authorizeCommand` hook, and sync-back   |
-| **Durable Runs**           | Approval, a token limit, and an outage pause the run; resume, restart from a step, or edit the agent   |
-| **Guardrails**             | Scripted unauthorized actions tested against configuration, path rules, hooks, and the sandbox         |
-| **Document Library**       | A read-only workspace with visibility globs, an image passed as an artifact, and an MCP tool           |
-| **Route a support ticket** | A native decision, probability thresholds, and a manual-review branch                                  |
-| **Orchestration**          | Parallel waves, a condition, collection and goal loops, in this process or a remote worker process     |
-| **Long Investigation**     | Logs and a runbook larger than the step's input limit, processed with context pruning or summarization |
-| **Data Chat**              | A chat, one run per message: moderation, data and charts in the sandbox, and a signed history          |
-| **Document Chat**          | A conversation workspace with document uploads, revisions, and downloads                               |
+| Demo                       | The problem                                           | What you see                                                                                                           |
+| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Repo Mechanic**          | Letting an agent change code without trusting it      | It fixes failing tests in a sandboxed copy of the repo, runs only an allowlisted test command, then syncs the fix back |
+| **Durable Runs**           | Long runs get interrupted                             | An approval, a token limit and a provider outage each pause the run; resume it, restart from a step, or edit the agent |
+| **Guardrails**             | Proving the limits actually hold                      | Scripted unauthorized actions, each stopped by configuration, tool integrity, path rules, a host hook or the sandbox   |
+| **Document Library**       | Answering from documents an agent may only partly see | A read-only workspace with visibility rules, an image passed to the model, and an MCP ticket tool                      |
+| **Route a support ticket** | Routing decisions you can audit                       | Every option's probability, the threshold applied, and an unclear ticket sent to manual review                         |
+| **Orchestration**          | Multi-step work is slow one step at a time            | Independent steps in parallel, a condition, and two kinds of loop, in this process or a separate worker                |
+| **Long Investigation**     | Inputs too large for one model call                   | Logs and a runbook bigger than the step's input limit, handled by pruning or summarizing                               |
+| **Data Chat**              | Chat that runs code on your data                      | One run per message: moderation, charts rendered in the sandbox, and a signed history kept by the browser              |
+| **Document Chat**          | Editing a document over a conversation                | Each revision is a real .docx written in the sandbox and kept per conversation, by turn                                |
 
 ### Route a support ticket
 
@@ -44,15 +45,17 @@ Requirements: Node.js 22.20.0 or newer and one of these sandbox setups:
 
 ```sh
 git clone https://github.com/clearideas/agent-runtime.git
-cd agent-runtime/examples/showcase
+cd agent-runtime
+npm ci && npm run build
+cd examples/showcase
 npm ci
 npm run doctor
 npm start
 ```
 
-Open [http://127.0.0.1:4178](http://127.0.0.1:4178). These commands run from
-`examples/showcase`, which has its own dependency lockfile and uses the
-published runtime. A repository build is not required.
+Open [http://127.0.0.1:4178](http://127.0.0.1:4178). The showcase has its own
+dependency lockfile and installs the runtime from this repository's packages,
+so build the repository before installing it.
 
 `npm run doctor` checks the sandbox and runs Repo Mechanic, Durable Runs and
 Guardrails with scripted model decisions. Docker may pull its Python image

@@ -1,19 +1,51 @@
 # Clear Ideas Agent Runtime
 
-A standalone, provider-neutral TypeScript runtime for defining, running, and
-observing AI agents locally, inside an application, or on remote compute.
+An open-source agent harness you embed in your own application.
 
-Agent Runtime separates portable agent manifests from execution infrastructure,
-so the same agent contracts can run in-process, in a child process, through a
-remote worker, or with host-provided adapters. Applications retain control of
-models, credentials, tools, persistence, compute, sandboxes, and telemetry.
-Agent Runtime is open source and licensed under Apache 2.0.
+Every team that puts agents into a product ends up building a harness: the
+tool loop, a sandbox for files and commands, context compaction, retries,
+approvals, resume after a crash, and a permission check on every call. It is
+the hardest part to get right and the part nobody sees. Agent Runtime is that
+harness. You describe the agent in a YAML manifest, and the runtime runs it
+under the permissions your application grants, in TypeScript or Python.
+
+- **You don't write the loop.** The manifest lists the steps: prompts,
+  decisions, loops, approvals, code, webhooks and sub-runs. The runtime runs
+  the tool loop, retries provider errors with backoff, repairs output that
+  fails its schema, prunes or summarizes context before the window overflows,
+  and asks for a final answer at the tool-call limit instead of failing. One
+  prompt with one tool is a complete agent; orchestration is there when you
+  need it.
+- **Your application holds the authority.** A manifest can only narrow what
+  the host grants, and host-enforced policies and limits cannot be raised by
+  any manifest. Hooks authorize every connection, tool call, workspace,
+  sandbox and command. MCP tool definitions can be pinned by digest, so a
+  server cannot change them after you approve them. Workspace files are staged
+  into a per-run sandbox (bubblewrap, or Docker with no network, a read-only
+  root and dropped capabilities), and every command is recorded with its
+  arguments, exit code and changed files. Chat histories held by a client are
+  signed and bound to a tenant.
+- **Recovery never guesses.** The runtime checkpoints after every model
+  response and tool result, and resumes inside the step that was running, even
+  mid-loop. Tool calls carry stable idempotency keys. A command cut off by a
+  crash is not silently run again: the model is told it may have partly
+  applied. Failures and limits park the run with its work kept until you fix
+  the cause or grant more. You can edit the agent and resume, or restart from
+  any completed step with the workspace state your store recorded there.
+- **It runs where your application does.** Embed it in TypeScript or Python
+  (checkpoints resume across the two), run it from the CLI or a worker
+  process, dispatch it to remote compute, or serve agents behind an
+  OpenAI-compatible API. Models, stores, sandboxes and telemetry plug in
+  through adapters.
+
+Agent Runtime is the runtime behind Clear Ideas Agents, where customers write
+the agents, so nothing in a manifest can grant itself access. Apache 2.0
+licensed.
 
 ## Run your first agent
 
-Use Agent Runtime when you want declarative agents with checkpoints, tool
-execution, and observable progress while keeping control of providers and
-infrastructure. Start locally; use the same manifests when embedding in an app.
+Start locally with the CLI, then use the same manifest when you embed the
+runtime in an application.
 
 **Prerequisites:** Node.js 22.20.0 or newer and an OpenAI API key for this example.
 No database or container runtime is required.
@@ -45,11 +77,14 @@ checkpoint contract 1.1. Runs can resume across TypeScript and Python hosts.
 
 ## Run the showcase
 
-Explore nine end-to-end demos with decision routing, workspaces, sandbox commands, approvals,
-checkpoints, MCP tools, remote execution and context management. Scripted mode
+Nine interactive demos, each showing one part of the harness at work: an agent
+fixing a code base inside the sandbox, a run that pauses for approval and
+resumes, scripted attacks stopped at each permission layer, an auditable
+routing decision, inputs too large for one model call, and more. Scripted mode
 needs no API key.
 
 ```sh
+npm ci && npm run build   # from the repository root
 cd examples/showcase
 npm ci
 npm start
@@ -122,22 +157,18 @@ independent work.
 
 [Watch the 27-second manifest graph execution demonstration](https://clearideas.com/open-source/agent-runtime#manifest-graph-execution).
 
-## Agent definitions and host configuration
+## Where it fits
 
-Agent manifests describe steps, inputs, outputs, and the capabilities an agent
-requests. Host configuration determines how those requests are authorized and
-executed:
+Agent frameworks give you primitives for writing an agent loop in code; the
+sandboxing, recovery, permission checks and context limits around it are
+still yours to build. Durable execution engines make code survive crashes but
+leave tools, context and sandboxes to you. Sandbox services isolate commands
+but do not run the agent. Agent Runtime is the whole harness in one runtime,
+with the agent as data: it can be validated before it runs, stored, versioned,
+edited by people who do not write code, or generated by another model.
 
-- agent behavior and run inputs use portable, versioned contracts;
-- local and remote execution share the same event and checkpoint model;
-- providers, persistence, compute, sandboxes, and telemetry are adapters;
-- credentials and tool authorization remain host-controlled; and
-- graph-scheduled execution, loops, conditions, approvals, and resumable runs
-  use one runtime.
-
-Applications can use the same agent manifest through the TypeScript API, CLI,
-or remote execution protocol, provided the host supplies the models, tools,
-and capabilities it requires.
+It is as useful for one prompt with one tool as for a long orchestration. A
+plain model call with no tools is simpler with a model SDK on its own.
 
 ## Repository layout
 

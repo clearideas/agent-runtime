@@ -1,28 +1,45 @@
 ---
 title: Clear Ideas Agent Runtime
-description: A standalone TypeScript runtime for declarative agents with host-controlled authorization, sandboxing, checkpoints, and local or remote execution.
+description: An open-source agent harness you embed in your own application. Describe the agent in a manifest; the runtime runs the loop, tools, sandbox, context and recovery under the permissions your application grants.
 layout: doc
 aside: false
 ---
 
 <div class="runtime-hero">
 
-# A standalone runtime for portable agents
+# An agent harness you embed in your own application
 
-Define portable agents with declarative manifests, then run them locally, inside
-an application, or on remote compute. Choose the model providers,
-infrastructure, and adapters that fit your deployment.
+Every team that puts agents into a product ends up building a harness: the
+tool loop, a sandbox for files and commands, context compaction, retries,
+approvals, resume after a crash, and a permission check on every call. Agent
+Runtime is that harness. You describe the agent in a YAML manifest, and the
+runtime runs it under the permissions your application grants.
 
 </div>
+
+- **You don't write the loop.** The runtime runs the tool loop, retries
+  provider errors, repairs invalid output and manages context. One prompt with
+  one tool is a complete agent; prompts, decisions, loops, approvals, code and
+  sub-runs are there when you need them.
+- **Your application holds the authority.** A manifest can only narrow what
+  the host grants. Hooks authorize every connection, tool call, workspace and
+  command; MCP tool definitions can be pinned; workspace commands run in a
+  per-run sandbox and are recorded.
+- **Recovery never guesses.** The runtime checkpoints after every model
+  response and tool result and resumes inside the running step. Tool calls
+  carry idempotency keys, and a command cut off by a crash is not silently run
+  again.
+- **It runs where your application does.** TypeScript or Python with
+  cross-language resume, the CLI, a worker process, remote compute, or an
+  OpenAI-compatible API.
 
 ```sh
 npm install @clearideas/agent-runtime
 ```
 
-Agent Runtime is open source and licensed under Apache 2.0. Agent manifests
-describe steps, inputs, outputs, and the capabilities an agent requests. The
-host controls models, credentials, tools, storage, compute, and telemetry.
-The same manifest can run across hosts that provide the capabilities it requires.
+Agent Runtime is open source under Apache 2.0 and is the runtime behind Clear
+Ideas Agents. To see the harness at work before writing anything, try the
+[showcase](./showcase.md).
 
 <div class="runtime-grid">
   <a class="runtime-card" href="./quickstart">
