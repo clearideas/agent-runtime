@@ -1,5 +1,19 @@
 # Security review record
 
+## December 2026 dependency alert remediation
+
+The Showcase serves DOMPurify 3.5.1, which clears Dependabot alert
+[#108](https://github.com/clearideas/agent-runtime/security/dependabot/108)
+(GHSA-hrxw-jjj6-2g2j).
+
+The Python lockfile resolves filelock 4.3.0 through the provider stack's
+huggingface-hub dependency. The published Python provider extra also requires
+filelock 4.3.0 or newer wherever that dependency applies. This addresses alerts
+[#109](https://github.com/clearideas/agent-runtime/security/dependabot/109),
+[#110](https://github.com/clearideas/agent-runtime/security/dependabot/110),
+[#111](https://github.com/clearideas/agent-runtime/security/dependabot/111),
+and [#112](https://github.com/clearideas/agent-runtime/security/dependabot/112).
+
 ## November 2026 dependency audit remediation
 
 Reviewed: November 3, 2026

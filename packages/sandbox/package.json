@@ -1,6 +1,6 @@
 {
   "name": "@clearideas/agent-runtime-sandbox",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Provider-neutral sandbox lifecycle and code execution adapters for Clear Ideas Agent Runtime.",
   "license": "Apache-2.0",
   "author": "Clear Ideas Incorporated",
@@ -41,8 +41,8 @@
     "postpack": "node ../../scripts/cleanup-package-license.mjs"
   },
   "dependencies": {
-    "@clearideas/agent-runtime-contracts": "1.1.0",
-    "@clearideas/agent-runtime-core": "1.1.0"
+    "@clearideas/agent-runtime-contracts": "1.1.1",
+    "@clearideas/agent-runtime-core": "1.1.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

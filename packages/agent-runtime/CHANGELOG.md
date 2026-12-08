@@ -1,5 +1,24 @@
 # @clearideas/agent-runtime
 
+## 1.1.1
+
+### Patch Changes
+
+- Update the Showcase Markdown sanitizer and require a patched filelock in the
+  Python provider extra. Refresh compatible dependencies across the runtime,
+  examples, and test tooling.
+- @clearideas/agent-runtime-condition-jexl@1.1.1
+  - @clearideas/agent-runtime-contracts@1.1.1
+  - @clearideas/agent-runtime-core@1.1.1
+  - @clearideas/agent-runtime-execution@1.1.1
+  - @clearideas/agent-runtime-model-ai-sdk@1.1.1
+  - @clearideas/agent-runtime-config@1.1.1
+  - @clearideas/agent-runtime-sandbox@1.1.1
+  - @clearideas/agent-runtime-step-loop@1.1.1
+  - @clearideas/agent-runtime-step-prompt@1.1.1
+  - @clearideas/agent-runtime-step-standard@1.1.1
+  - @clearideas/agent-runtime-store-local@1.1.1
+
 ## 1.1.0
 
 ### Minor Changes
