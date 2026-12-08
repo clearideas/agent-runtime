@@ -1,6 +1,31 @@
 # Clear Ideas Agent Runtime (Python)
 
-`clearideas-agent-runtime` is the Python implementation of Agent Runtime 1.1.1.
+An open-source agent harness you embed in your own application.
+
+Every team that puts agents into a product ends up building a harness: the
+tool loop, a sandbox for files and commands, context compaction, retries,
+approvals, resume after a crash, and a permission check on every call. Agent
+Runtime is that harness. You describe the agent in a manifest, and the runtime
+runs it under the permissions your application grants.
+
+- **You don't write the loop.** The runtime runs the tool loop, retries
+  provider errors, repairs invalid output and manages context. One prompt with
+  one tool is a complete agent; prompts, decisions, loops, approvals, code and
+  sub-runs are there when you need them.
+- **Your application holds the authority.** A manifest can only narrow what
+  the host grants. Hooks authorize every connection, tool call, workspace and
+  command; MCP tool definitions can be pinned; workspace commands run in a
+  per-run sandbox and are recorded.
+- **Recovery never guesses.** The runtime checkpoints after every model
+  response and tool result and resumes inside the running step. Tool calls
+  carry idempotency keys, and a command cut off by a crash is not silently run
+  again.
+- **It runs where your application does.** Embedded in a Python application,
+  from the `agent-runtime-py` CLI, or in a worker process. Checkpoints resume
+  in the [TypeScript runtime](https://www.npmjs.com/package/@clearideas/agent-runtime)
+  and back.
+
+`clearideas-agent-runtime` is the Python implementation of Agent Runtime 1.1.2.
 It writes checkpoint contract 1.1 and supports durable run limits, blocked
 runs, restart points, workspace commit points, and cross-language resume with
 the TypeScript runtime.

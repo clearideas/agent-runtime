@@ -1,5 +1,12 @@
 # @clearideas/agent-runtime-model-ai-sdk
 
+## 1.1.2
+
+### Patch Changes
+
+- @clearideas/agent-runtime-contracts@1.1.2
+  - @clearideas/agent-runtime-core@1.1.2
+
 ## 1.1.1
 
 ### Patch Changes
