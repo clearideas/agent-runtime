@@ -24,11 +24,15 @@ import {
   type SandboxFileInfo,
   type SandboxHandle,
   type SandboxInputFile,
+  type SandboxMcpRelay,
   type SandboxProcessEvent,
   type SandboxProvider,
   type SandboxProviderCapabilities,
   type SandboxSpec,
 } from "./contracts.js";
+import { createMcpCatalog, MCP_DIRECTORY } from "./mcp-catalog.js";
+import { McpCommandScope } from "./mcp-command-scope.js";
+import { openMcpTransport } from "./mcp-relay.js";
 
 export interface BubblewrapSandboxProviderOptions {
   /** bubblewrap binary. Defaults to "bwrap" on PATH. */
@@ -63,6 +67,7 @@ export const DEFAULT_BUBBLEWRAP_BINDS = [
 ];
 
 const SANDBOX_ROOT = "/workspace";
+const MCP_RELAY_DIRECTORY = "/tmp/agent-runtime-mcp";
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 interface SandboxState {
@@ -70,6 +75,7 @@ interface SandboxState {
   hostWorkspace: string;
   spec: SandboxSpec;
   limitsEnforced: boolean;
+  mcp?: { commands: McpCommandScope; hostRelayDirectory: string };
 }
 
 const isMissing = (error: unknown): boolean =>
@@ -217,6 +223,16 @@ export class BubblewrapSandboxProvider implements SandboxProvider {
     assertSandboxResourceLimits(spec.limits);
     for (const attachment of spec.attachments ?? []) {
       assertSandboxPath(attachment.target);
+      if (
+        spec.mcpCatalog &&
+        (attachment.target === MCP_DIRECTORY ||
+          attachment.target.startsWith(`${MCP_DIRECTORY}/`) ||
+          MCP_DIRECTORY.startsWith(`${attachment.target}/`))
+      ) {
+        throw new Error(
+          `Bubblewrap attachment conflicts with the MCP directory: ${attachment.target}`,
+        );
+      }
       if (!path.isAbsolute(attachment.source))
         throw new Error(
           `Attachment source must be absolute: ${attachment.source}`,
@@ -235,13 +251,44 @@ export class BubblewrapSandboxProvider implements SandboxProvider {
       path.join(this.#stateDirectory, "agent-runtime-bwrap-"),
     );
     const hostWorkspace = path.join(hostRoot, "workspace");
-    await mkdir(hostWorkspace, { mode: 0o700 });
+    let mcp: SandboxState["mcp"];
+    try {
+      await mkdir(hostWorkspace, { mode: 0o700 });
+      if (spec.mcpCatalog) {
+        const hostRelayDirectory = path.join(hostRoot, "relay");
+        await mkdir(hostRelayDirectory, { mode: 0o700 });
+        const socket = path.join(hostRelayDirectory, "mcp.sock");
+        const catalog = await createMcpCatalog(hostRoot);
+        mcp = {
+          hostRelayDirectory,
+          commands: new McpCommandScope(
+            catalog,
+            async (dispatch, signal, concurrency) => {
+              await rm(socket, { force: true });
+              return openMcpTransport(
+                "python3",
+                [],
+                socket,
+                dispatch,
+                signal,
+                concurrency,
+              );
+            },
+            `${MCP_RELAY_DIRECTORY}/mcp.sock`,
+          ),
+        };
+      }
+    } catch (error) {
+      await rm(hostRoot, { recursive: true, force: true });
+      throw error;
+    }
     const id = `bwrap-${randomUUID()}`;
     this.#sandboxes.set(id, {
       hostRoot,
       hostWorkspace,
       spec,
       limitsEnforced: this.#prlimitAvailable === true,
+      ...(mcp ? { mcp } : {}),
     });
     return {
       id,
@@ -319,6 +366,16 @@ export class BubblewrapSandboxProvider implements SandboxProvider {
         "--ro-bind",
         attachment.source,
         assertSandboxPath(attachment.target),
+      );
+    }
+    if (state.mcp) {
+      args.push(
+        "--ro-bind",
+        state.mcp.commands.directory,
+        MCP_DIRECTORY,
+        "--ro-bind",
+        state.mcp.hostRelayDirectory,
+        MCP_RELAY_DIRECTORY,
       );
     }
     args.push(
@@ -410,6 +467,17 @@ export class BubblewrapSandboxProvider implements SandboxProvider {
     }
   }
 
+  openMcpRelay(
+    handle: SandboxHandle,
+    request: Parameters<NonNullable<SandboxProvider["openMcpRelay"]>>[1],
+    options: Parameters<NonNullable<SandboxProvider["openMcpRelay"]>>[2],
+  ): Promise<SandboxMcpRelay> {
+    const { mcp } = this.#state(handle);
+    if (!mcp)
+      throw new Error("This Bubblewrap sandbox has no MCP catalog mount.");
+    return mcp.commands.open(request, options);
+  }
+
   async listFiles(
     handle: SandboxHandle,
     directory: string,
@@ -479,11 +547,15 @@ export class BubblewrapSandboxProvider implements SandboxProvider {
         ? handle.providerData.hostRoot
         : undefined);
     if (!hostRoot) return;
-    if (
-      hostRoot !== this.#stateDirectory &&
-      hostRoot.startsWith(`${this.#stateDirectory}${path.sep}`)
-    ) {
-      await rm(hostRoot, { recursive: true, force: true });
+    try {
+      await state?.mcp?.commands.close();
+    } finally {
+      if (
+        hostRoot !== this.#stateDirectory &&
+        hostRoot.startsWith(`${this.#stateDirectory}${path.sep}`)
+      ) {
+        await rm(hostRoot, { recursive: true, force: true });
+      }
     }
   }
 

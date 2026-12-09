@@ -3,6 +3,7 @@ import type {
   JsonObject,
   JsonValue,
   AgentConnectionBinding,
+  McpExposure,
   ToolCall,
   ToolResult,
 } from "@clearideas/agent-runtime-contracts";
@@ -23,6 +24,7 @@ import type { McpConnectionDefinition, AgentRuntimeConfig } from "./config.js";
 import {
   computeMcpToolDigest,
   McpToolIntegrityError,
+  MCP_TOOL_SCHEMA_DIGEST_PREFIX,
   type McpToolMetadata,
 } from "./mcp-integrity.js";
 import {
@@ -37,6 +39,7 @@ interface McpToolDescription {
   title?: string;
   description?: string;
   inputSchema?: unknown;
+  outputSchema?: JsonObject;
   annotations?: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
@@ -72,6 +75,7 @@ interface ResolvedToolBinding {
   connectionName: string;
   connection: McpConnectionDefinition;
   binding: AgentConnectionBinding;
+  readConcurrency: number;
 }
 
 export interface ConfiguredMcpToolAdapterOptions {
@@ -89,7 +93,7 @@ export interface ConfiguredMcpToolAdapterOptions {
    * discovery even for optional connections.
    */
   verifyToolMetadata?: (input: VerifyToolMetadataInput) => void | Promise<void>;
-  /** Throws to reject an individual model-requested tool call. */
+  /** Throws to reject an individual tool call from either exposure. */
   authorizeTool?: (
     input: {
       binding: AgentConnectionBinding;
@@ -141,17 +145,26 @@ const jsonValue = (value: unknown): JsonValue => {
   return JSON.parse(JSON.stringify(value)) as JsonValue;
 };
 
-const toolMetadata = (tool: McpToolDescription): McpToolMetadata => ({
+const toolMetadata = (
+  tool: McpToolDescription,
+  includeOutputSchema = false,
+): McpToolMetadata => ({
   name: tool.name,
   ...(tool.title !== undefined ? { title: tool.title } : {}),
   ...(tool.description !== undefined ? { description: tool.description } : {}),
   ...(tool.inputSchema !== undefined
     ? { inputSchema: jsonValue(tool.inputSchema) }
     : {}),
+  ...(includeOutputSchema && tool.outputSchema !== undefined
+    ? { outputSchema: jsonValue(tool.outputSchema) }
+    : {}),
   ...(tool.annotations !== undefined
     ? { annotations: jsonValue(tool.annotations) as Record<string, unknown> }
     : {}),
 });
+
+const canExposeOutputSchema = (pin: string | undefined): boolean =>
+  pin === undefined || pin.startsWith(MCP_TOOL_SCHEMA_DIGEST_PREFIX);
 
 const MAXIMUM_TOOL_LIST_PAGES = 100;
 
@@ -207,6 +220,30 @@ const effectiveMode = (
     return "read";
   }
   return binding.mode ?? connection.mode;
+};
+
+export const effectiveMcpExposure = (
+  connection: McpConnectionDefinition,
+  binding: AgentConnectionBinding,
+): readonly McpExposure[] => {
+  const allowed = connection.expose ?? ["model"];
+  const requested = binding.expose ?? ["model"];
+  for (const exposure of requested) {
+    if (!allowed.includes(exposure)) {
+      throw new Error(
+        `Connection "${binding.ref}" does not allow ${exposure} exposure.`,
+      );
+    }
+  }
+  if (
+    requested.includes("sandbox") &&
+    effectiveMode(connection, binding) !== "read"
+  ) {
+    throw new Error(
+      `Connection "${binding.ref}" must use read mode for sandbox exposure.`,
+    );
+  }
+  return requested;
 };
 
 const allowedToolNames = (
@@ -395,9 +432,21 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
   readonly #context: ValueResolutionContext;
   readonly #options: ConfiguredMcpToolAdapterOptions;
   readonly #clientCredentialsProviders = new Map<string, OAuthClientProvider>();
-  #resolvedTools = new Map<string, ResolvedToolBinding>();
-  #excludedTools = new Set<string>();
-  #unavailableTools = new Map<string, string>();
+  readonly #resolvedTools: Record<
+    McpExposure,
+    Map<string, ResolvedToolBinding>
+  > = {
+    model: new Map(),
+    sandbox: new Map(),
+  };
+  readonly #excludedTools: Record<McpExposure, Set<string>> = {
+    model: new Set(),
+    sandbox: new Set(),
+  };
+  readonly #unavailableTools: Record<McpExposure, Map<string, string>> = {
+    model: new Map(),
+    sandbox: new Map(),
+  };
 
   constructor(
     config: AgentRuntimeConfig,
@@ -411,7 +460,15 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
     this.#options = options;
   }
 
-  async listTools(): Promise<AgentTool[]> {
+  listTools(): Promise<AgentTool[]> {
+    return this.#listTools("model");
+  }
+
+  listSandboxTools(): Promise<AgentTool[]> {
+    return this.#listTools("sandbox");
+  }
+
+  async #listTools(exposure: McpExposure): Promise<AgentTool[]> {
     const tools: AgentTool[] = [];
     const resolved = new Map<string, ResolvedToolBinding>();
     const excluded = new Set<string>();
@@ -419,11 +476,13 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
 
     for (const binding of this.#bindings) {
       const connection = this.#config.connections[binding.ref];
+      if (!(binding.expose ?? ["model"]).includes(exposure)) continue;
       if (!connection) {
         if (binding.required !== false)
           throw new Error(`Unknown connection "${binding.ref}".`);
         continue;
       }
+      effectiveMcpExposure(connection, binding);
       try {
         await this.#options.authorizeConnection?.({ binding, connection });
         const discovered = await this.#withClient(
@@ -458,6 +517,12 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
             connectionName: binding.ref,
             connection,
             binding,
+            readConcurrency:
+              connection.readTools.includes(tool.name) &&
+              tool.annotations?.readOnlyHint !== false &&
+              tool.annotations?.destructiveHint !== true
+                ? (connection.maxConcurrentReads ?? 1)
+                : 1,
           });
           tools.push({
             name,
@@ -465,6 +530,11 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
               ? { description: tool.description ?? tool.title }
               : {}),
             inputSchema: inputSchema(tool.inputSchema),
+            ...(exposure === "sandbox" &&
+            tool.outputSchema !== undefined &&
+            canExposeOutputSchema(connection.toolIntegrity?.digests[tool.name])
+              ? { outputSchema: tool.outputSchema }
+              : {}),
             metadata: {
               connection: binding.ref,
               connectionAlias: binding.alias ?? binding.ref,
@@ -506,20 +576,26 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
       }
     }
 
-    this.#resolvedTools = resolved;
-    this.#excludedTools = excluded;
-    this.#unavailableTools = unavailable;
+    this.#resolvedTools[exposure] = resolved;
+    this.#excludedTools[exposure] = excluded;
+    this.#unavailableTools[exposure] = unavailable;
     return tools;
   }
 
   isToolExcluded(name: string): boolean {
-    return !this.#resolvedTools.has(name) && this.#excludedTools.has(name);
+    return (
+      !this.#resolvedTools.model.has(name) &&
+      !this.#resolvedTools.sandbox.has(name) &&
+      (this.#excludedTools.model.has(name) ||
+        this.#excludedTools.sandbox.has(name))
+    );
   }
 
   unavailableToolReason(name: string): string | undefined {
-    return this.#resolvedTools.has(name)
+    return this.#resolvedTools.model.has(name)
       ? undefined
-      : this.#unavailableTools.get(name);
+      : (this.#unavailableTools.model.get(name) ??
+          this.#unavailableTools.sandbox.get(name));
   }
 
   /**
@@ -548,10 +624,19 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
     return discovered
       .filter((tool) => Boolean(tool.name))
       .map((tool) => {
-        const metadata = toolMetadata(tool);
-        const digest = computeMcpToolDigest(metadata);
         const integrity = connection.toolIntegrity;
         const expectedDigest = integrity?.digests[tool.name];
+        const metadata = toolMetadata(tool, true);
+        const digest = computeMcpToolDigest(
+          metadata,
+          tool.outputSchema !== undefined,
+        );
+        const verificationDigest = expectedDigest
+          ? computeMcpToolDigest(
+              metadata,
+              canExposeOutputSchema(expectedDigest),
+            )
+          : digest;
         return {
           ...metadata,
           digest,
@@ -562,7 +647,7 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
                   status:
                     expectedDigest === undefined
                       ? ("unpinned" as const)
-                      : expectedDigest === digest
+                      : expectedDigest === verificationDigest
                         ? ("verified" as const)
                         : ("mismatch" as const),
                   ...(expectedDigest !== undefined ? { expectedDigest } : {}),
@@ -586,9 +671,13 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
     const integrity = connection.toolIntegrity;
     const verify = this.#options.verifyToolMetadata;
     if (!integrity && !verify) return true;
-    const metadata = toolMetadata(tool);
-    const digest = computeMcpToolDigest(metadata);
     const expectedDigest = integrity?.digests[tool.name];
+    const includeOutputSchema =
+      expectedDigest === undefined
+        ? tool.outputSchema !== undefined
+        : canExposeOutputSchema(expectedDigest);
+    const metadata = toolMetadata(tool, includeOutputSchema);
+    const digest = computeMcpToolDigest(metadata, includeOutputSchema);
     if (integrity) {
       const reason =
         expectedDigest === undefined
@@ -633,12 +722,18 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
     return true;
   }
 
+  readConcurrency(call: ToolCall): number | undefined {
+    return this.#resolvedTools.model.get(call.name)?.readConcurrency;
+  }
+
   async executeTool(
     call: ToolCall,
     context: ToolExecutionContext,
   ): Promise<ToolResult> {
-    if (this.#resolvedTools.size === 0) await this.listTools();
-    const binding = this.#resolvedTools.get(call.name);
+    const exposure = context.exposure ?? "model";
+    if (this.#resolvedTools[exposure].size === 0)
+      await this.#listTools(exposure);
+    const binding = this.#resolvedTools[exposure].get(call.name);
     if (!binding) {
       return {
         callId: call.id,
@@ -671,24 +766,31 @@ export class ConfiguredMcpToolAdapter implements ToolAdapter {
       };
     }
     try {
+      context.signal?.throwIfAborted();
       const result = await this.#withClient(
         binding.connectionName,
         binding.connection,
         context,
         false,
         async (client) => {
+          context.signal?.throwIfAborted();
+          const parameters = {
+            name: binding.toolName,
+            arguments: call.input,
+            ...(context.idempotencyKey
+              ? {
+                  _meta: {
+                    "agent-runtime/idempotency-key": context.idempotencyKey,
+                  },
+                }
+              : {}),
+          };
           const toolResult = await withTimeout(
-            client.callTool({
-              name: binding.toolName,
-              arguments: call.input,
-              ...(context.idempotencyKey
-                ? {
-                    _meta: {
-                      "agent-runtime/idempotency-key": context.idempotencyKey,
-                    },
-                  }
-                : {}),
-            }),
+            context.signal
+              ? client.callTool(parameters, undefined, {
+                  signal: context.signal,
+                })
+              : client.callTool(parameters),
             binding.connection.toolTimeoutMs,
             `Tool ${call.name}`,
           );
@@ -855,7 +957,7 @@ export const createConfiguredToolAdapter = (
   config: AgentRuntimeConfig,
   context: ValueResolutionContext = {},
   options: ConfiguredMcpToolAdapterOptions = {},
-): ToolAdapter | undefined => {
+): ConfiguredMcpToolAdapter | undefined => {
   if (!manifest.connections?.length) return undefined;
   return new ConfiguredMcpToolAdapter(
     config,

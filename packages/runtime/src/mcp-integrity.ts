@@ -10,6 +10,7 @@ export interface McpToolMetadata {
   title?: string | undefined;
   description?: string | undefined;
   inputSchema?: unknown;
+  outputSchema?: unknown;
   annotations?: Record<string, unknown> | undefined;
 }
 
@@ -22,7 +23,8 @@ export const MCP_TOOL_DIGEST_ALGORITHM = "sha256" as const;
  * prefix (for example `sha256v2:`) and keep verifying existing `sha256:` pins.
  */
 export const MCP_TOOL_DIGEST_PREFIX = `${MCP_TOOL_DIGEST_ALGORITHM}:` as const;
-export const mcpToolDigestPattern = /^sha256:[0-9a-f]{64}$/u;
+export const MCP_TOOL_SCHEMA_DIGEST_PREFIX = "sha256v2:" as const;
+export const mcpToolDigestPattern = /^sha256(?:v2)?:[0-9a-f]{64}$/u;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value != null && typeof value === "object" && !Array.isArray(value);
@@ -59,14 +61,17 @@ const canonicalValue = (value: unknown): unknown => {
  * (see `MCP_TOOL_DIGEST_PREFIX`):
  * - Only `name`, `title`, `description`, `inputSchema`, and `annotations`
  *   participate. Other server fields (`outputSchema`, `_meta`, icons) do not
- *   reach a model and are ignored.
+ *   are ignored. Schema-aware digests add `outputSchema` to these fields.
  * - A top-level field that is `undefined`, `null`, an empty string, or an
  *   empty object is omitted, so "absent" and "empty" are equivalent.
  * - Nested objects are key-sorted recursively with `undefined` members
  *   omitted; `null` values and array order are preserved.
  * - Output has no insignificant whitespace.
  */
-export const canonicalizeMcpToolMetadata = (tool: McpToolMetadata): string => {
+export const canonicalizeMcpToolMetadata = (
+  tool: McpToolMetadata,
+  includeOutputSchema = false,
+): string => {
   if (typeof tool?.name !== "string" || tool.name.length === 0) {
     throw new Error("MCP tool metadata requires a non-empty name.");
   }
@@ -76,6 +81,7 @@ export const canonicalizeMcpToolMetadata = (tool: McpToolMetadata): string => {
     "description",
     "inputSchema",
     "annotations",
+    ...(includeOutputSchema ? (["outputSchema"] as const) : []),
   ] as const) {
     const value = tool[field];
     if (isEmptyTopLevelValue(value)) continue;
@@ -85,14 +91,20 @@ export const canonicalizeMcpToolMetadata = (tool: McpToolMetadata): string => {
 };
 
 /**
- * Computes the stable `sha256:<hex>` digest of a tool definition. Hosts should
- * record this value when a connection is reviewed and place it in the
+ * Computes the stable `sha256:<hex>` digest of a tool definition, or
+ * `sha256v2:<hex>` when including its output schema. Hosts should record this
+ * value when a connection is reviewed and place it in the
  * connection's `toolIntegrity.digests` so the runtime can verify the
  * definition before it is exposed to a model.
  */
-export const computeMcpToolDigest = (tool: McpToolMetadata): string =>
-  `${MCP_TOOL_DIGEST_PREFIX}${createHash(MCP_TOOL_DIGEST_ALGORITHM)
-    .update(canonicalizeMcpToolMetadata(tool), "utf8")
+export const computeMcpToolDigest = (
+  tool: McpToolMetadata,
+  includeOutputSchema = false,
+): string =>
+  `${includeOutputSchema ? MCP_TOOL_SCHEMA_DIGEST_PREFIX : MCP_TOOL_DIGEST_PREFIX}${createHash(
+    MCP_TOOL_DIGEST_ALGORITHM,
+  )
+    .update(canonicalizeMcpToolMetadata(tool, includeOutputSchema), "utf8")
     .digest("hex")}`;
 
 /**

@@ -460,6 +460,15 @@ export class WorkspaceToolAdapter implements ToolAdapter {
           kind: toolKind(tool),
           name: request.params.name,
           arguments: (request.params.arguments ?? {}) as JsonObject,
+          ...((toolKind(tool) === "shell" || toolKind(tool) === "command") &&
+          pending.context.sandboxMcpTools?.length
+            ? {
+                mcp: {
+                  tools: pending.context.sandboxMcpTools,
+                  variables: pending.context.variables,
+                },
+              }
+            : {}),
           ...(extra.signal ? { signal: extra.signal } : {}),
         });
         pending.result = result;

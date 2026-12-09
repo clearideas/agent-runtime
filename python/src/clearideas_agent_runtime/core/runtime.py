@@ -1793,6 +1793,7 @@ class AgentRuntime:
         problems: list[str] = []
         expressions: list[JsonObject] = []
         tool_names: dict[str, list[str]] = {}
+        code_mcp_names: dict[str, list[str]] = {}
 
         def visit(steps: list[JsonObject]) -> None:
             for step in steps:
@@ -1804,6 +1805,8 @@ class AgentRuntime:
                     expressions.append({"stepId": step["id"], "label": "when", "value": step["when"]})
                 if step["type"] == "prompt" and step.get("tools"):
                     tool_names[step["id"]] = step["tools"]
+                if step["type"] == "code" and step.get("mcpTools"):
+                    code_mcp_names[step["id"]] = step["mcpTools"]
                 if step["type"] == "loop":
                     loop = step["loop"]
                     if js_strings.trim(loop.get("condition") or ""):
@@ -1850,9 +1853,16 @@ class AgentRuntime:
                         f"Step {expression['stepId']} has an invalid {expression['label']} expression: {error_message(error)}"
                     )
 
-        if tool_names and deps.tools is not None:
+        if (tool_names or code_mcp_names) and deps.tools is not None:
             tools = deps.tools
-            available = {tool["name"] for tool in await tools.list_tools()}
+            model_tools = await tools.list_tools() if tool_names else []
+            discover = getattr(tools, "list_sandbox_tools", None)
+            sandbox_names = {tool["name"] for tool in await discover()} if discover else set()
+            available = sandbox_names | {tool["name"] for tool in model_tools}
+            for step_id, names in code_mcp_names.items():
+                unknown = [name for name in names if name not in sandbox_names]
+                if unknown:
+                    problems.append(f"Code step {step_id} names unavailable sandbox MCP tools: {', '.join(unknown)}.")
             for step_id, names in tool_names.items():
                 unknown = [
                     name
@@ -1865,6 +1875,8 @@ class AgentRuntime:
                 ]
                 if unknown:
                     problems.append(f"Prompt step {step_id} names unknown tools: {', '.join(unknown)}.")
+        elif code_mcp_names:
+            problems.append("Code steps with MCP tools require a ToolAdapter with sandbox MCP exposure.")
 
         declaration = manifest.get("messages")
         if (

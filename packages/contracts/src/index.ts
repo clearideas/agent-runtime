@@ -326,6 +326,17 @@ export type ModelReference =
       options?: JsonObject;
     };
 
+export const MCP_EXPOSURES = ["model", "sandbox"] as const;
+export type McpExposure = (typeof MCP_EXPOSURES)[number];
+
+export const mcpExposuresSchema = z
+  .array(z.enum(MCP_EXPOSURES))
+  .min(1)
+  .refine(
+    (values) => new Set(values).size === values.length,
+    "Duplicate MCP exposure.",
+  );
+
 export interface AgentConnectionBinding {
   /** Host-defined connection name. */
   ref: string;
@@ -335,6 +346,8 @@ export interface AgentConnectionBinding {
   tools?: string[];
   /** An agent may request fewer privileges than the configured connection, never more. */
   mode?: "read" | "read_write";
+  /** Where this connection is available. Defaults to model. */
+  expose?: McpExposure[];
   required?: boolean;
 }
 
@@ -394,6 +407,13 @@ export interface SandboxCommandRecord {
   }>;
   artifacts?: string[];
   ignoredPaths: Array<{ alias: string; path: string; reason: string }>;
+  /** MCP calls admitted during this command, without request or response contents. */
+  mcpCalls?: Array<{
+    id: string;
+    tool: string;
+    status: "started" | "completed" | "failed";
+    errorCode?: string;
+  }>;
   budget: {
     commandsUsed: number;
     commandsLimit: number;
@@ -745,6 +765,8 @@ export interface CodeStep extends AgentStepBase {
   environment?: Record<string, string>;
   /** Bound workspace aliases available to the step. Implies sandbox: run. */
   workspaces?: string[];
+  /** MCP tool names available to this command in the run sandbox. */
+  mcpTools?: string[];
   /** run: execute in the run sandbox; step: ephemeral per-step sandbox. */
   sandbox?: "run" | "step";
 }
@@ -1003,6 +1025,7 @@ const agentConnectionBindingSchema = z.strictObject({
   alias: bindingAliasSchema,
   tools: z.array(z.string().min(1)).optional(),
   mode: z.enum(["read", "read_write"]).optional(),
+  expose: mcpExposuresSchema.optional(),
   required: z.boolean().optional(),
 });
 
@@ -1192,6 +1215,7 @@ export const agentStepSchema = z.lazy(() =>
       timeoutMs: z.number().int().positive().optional(),
       environment: z.record(z.string(), z.string()).optional(),
       workspaces: z.array(z.string().min(1)).optional(),
+      mcpTools: z.array(z.string().min(1)).optional(),
       sandbox: z.enum(["run", "step"]).optional(),
     }),
   ]),
@@ -1491,6 +1515,13 @@ const validateCodeStepWorkspaces = (
       context.addIssue({
         code: "custom",
         message: `Code step ${step.id} cannot mount workspaces in a per-step sandbox; use sandbox: run.`,
+        path: [...path, index, "sandbox"],
+      });
+    }
+    if (step.mcpTools?.length && step.sandbox !== "run") {
+      context.addIssue({
+        code: "custom",
+        message: `Code step ${step.id} must use sandbox: run to call sandbox MCP tools.`,
         path: [...path, index, "sandbox"],
       });
     }
@@ -2359,6 +2390,8 @@ export type RunEventType =
   | "sandbox.opened"
   | "sandbox.command.started"
   | "sandbox.command.completed"
+  | "sandbox.mcp.started"
+  | "sandbox.mcp.completed"
   | "sandbox.closed"
   | "workspace.committed"
   | "sub-run.started"

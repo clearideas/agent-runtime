@@ -15,6 +15,13 @@ behavior implemented by an application adapter.
 
 <<< ../examples/manifests/release-brief.agent.yaml
 
+Connection bindings default to model MCP. In TypeScript or Python, add
+`expose: [sandbox]` to a binding to use its selected read tools from an
+authorized run sandbox command. Use `[model, sandbox]` to request both
+surfaces. The host connection must allow each requested surface. The setting
+is optional and works with the existing manifest version.
+[Connection configuration and examples](./connections-and-tools.md#mcp-commands-in-a-run-sandbox).
+
 ## Agent variable declarations
 
 Each declaration describes one top-level input:

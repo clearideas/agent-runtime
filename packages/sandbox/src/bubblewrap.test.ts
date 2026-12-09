@@ -12,6 +12,7 @@ import path from "node:path";
 
 import type {
   ArtifactRef,
+  JsonObject,
   RunEvent,
 } from "@clearideas/agent-runtime-contracts";
 import type {
@@ -98,6 +99,63 @@ describe.skipIf(!bubblewrapAvailable)(
     afterEach(async () => {
       await rm(state, { recursive: true, force: true });
       await rm(attached, { recursive: true, force: true });
+    });
+
+    it("projects read-only MCP tools and revokes each command grant", async () => {
+      const provider = new BubblewrapSandboxProvider({ stateDirectory: state });
+      const handle = await provider.create(spec({ mcpCatalog: true }));
+      const launcher = "/workspace/mcp/docs/tools/read";
+      const run = (command: string, environment?: Record<string, string>) =>
+        collect(
+          provider.execute(handle, {
+            command: "/bin/sh",
+            args: ["-c", command],
+            ...(environment ? { environment } : {}),
+            timeoutMs: 5_000,
+          }),
+        );
+      const dispatch = async (input: JsonObject) => ({ output: input });
+      const options = {
+        signal: new AbortController().signal,
+        tools: [{ name: "docs__read", alias: "docs", sourceTool: "read" }],
+      };
+      try {
+        const first = await provider.openMcpRelay(handle, dispatch, options);
+        const env = {
+          AGENT_MCP_SOCKET: first.socket,
+          AGENT_MCP_SCOPE_TOKEN: first.token!,
+        };
+        try {
+          expect((await run(`test -x ${launcher}`, env)).exitCode).toBe(0);
+          expect(
+            (await run(`echo denied > ${launcher}`, env)).exitCode,
+          ).not.toBe(0);
+          const result = await run(
+            `${launcher} --args '{"id":"record-1"}'`,
+            env,
+          );
+          expect(result.exitCode).toBe(0);
+          expect(JSON.parse(result.stdout)).toMatchObject({
+            name: "docs__read",
+            arguments: { id: "record-1" },
+          });
+        } finally {
+          await first.close();
+        }
+        expect((await run(`test ! -e ${launcher}`)).exitCode).toBe(0);
+        const second = await provider.openMcpRelay(handle, dispatch, options);
+        try {
+          expect(second.socket).toBe(first.socket);
+          expect(second.token).not.toBe(first.token);
+          const stale = await run(`${launcher} --args '{}'`, env);
+          expect(stale.exitCode).not.toBe(0);
+          expect(stale.stderr).toContain("scope is unavailable");
+        } finally {
+          await second.close();
+        }
+      } finally {
+        await provider.terminate(handle);
+      }
     });
 
     it("isolates processes, filesystem, and network, and cleans up its state directory", async () => {

@@ -387,6 +387,7 @@ export class PromptExecution {
   #transcript: TranscriptItem[];
   #tools: AgentTool[] = [];
   #allowedTools = new Set<string>();
+  #sandboxMcpTools: string[] = [];
   #unavailableTools: Array<{ name: string; reason: string }> = [];
   #opening!: OpeningPrompt;
   #task = "";
@@ -603,6 +604,14 @@ export class PromptExecution {
     }
     const available = await context.tools.listTools();
     const byName = new Map(available.map((tool) => [tool.name, tool]));
+    const sandboxNames = new Set(
+      ((await context.tools.listSandboxTools?.()) ?? []).map(
+        (tool) => tool.name,
+      ),
+    );
+    this.#sandboxMcpTools = [
+      ...new Set(names.filter((name) => sandboxNames.has(name))),
+    ];
     const selected: AgentTool[] = [];
     for (const name of names) {
       const tool = byName.get(name);
@@ -610,13 +619,31 @@ export class PromptExecution {
         selected.push(tool);
         continue;
       }
-      if (context.tools.isToolExcluded?.(name) === true) continue;
+      if (
+        sandboxNames.has(name) ||
+        context.tools.isToolExcluded?.(name) === true
+      )
+        continue;
       const reason = context.tools.unavailableToolReason?.(name);
       if (reason !== undefined) {
         this.#unavailableTools.push({ name, reason });
         continue;
       }
       throw new Error(`Tool ${name} is not available`);
+    }
+    if (
+      this.#sandboxMcpTools.length > 0 &&
+      !selected.some(
+        (tool) =>
+          tool.metadata?.kind === "shell" || tool.metadata?.kind === "command",
+      )
+    ) {
+      if (this.#sandboxMcpTools.some((name) => !byName.has(name))) {
+        throw new Error(
+          `Prompt step ${this.#step.id} must select a sandbox shell or command tool to use sandbox MCP.`,
+        );
+      }
+      this.#sandboxMcpTools = [];
     }
     return selected;
   }
@@ -697,6 +724,30 @@ export class PromptExecution {
         firstNonSystem < 0 ? rendered.length : firstNonSystem,
         0,
         notice,
+      );
+    }
+    if (this.#sandboxMcpTools.length > 0) {
+      const firstNonSystem = rendered.findIndex(
+        (message) => message.role !== "system",
+      );
+      rendered.splice(
+        firstNonSystem < 0 ? rendered.length : firstNonSystem,
+        0,
+        {
+          role: "system",
+          content: [
+            {
+              type: "text",
+              text: [
+                "Sandbox MCP tools are executable under `/workspace/mcp/CONNECTION/tools/` and accept JSON via `--args` or `--stdin`.",
+                "For an unfamiliar tool, run `/workspace/mcp/CONNECTION/tools/TOOL --help` before writing the call or code that reads its result. Help shows the `inputSchema` and any declared `outputSchema`.",
+                "In Python, use `import sys; sys.path.insert(0, '/workspace/mcp'); import mcp_client`. `mcp_client.list_tools()` returns dictionaries with `connection` and `tool` keys. For each relevant entry, `mcp_client.describe(**entry)` shows the same schemas as `--help`. You can inspect several tools in one shell command.",
+                "`result = mcp_client.call(connection, tool, arguments)` returns the full MCP result. Use `result['structuredContent']` for data described by `outputSchema`. When a tool omits the schema, inspect the shape of one result before processing a batch. Unstructured results use `result['content']`.",
+                "Use the in-process client for repeated reads. Independent calls can use Python threads.",
+              ].join(" "),
+            },
+          ],
+        },
       );
     }
     this.#initialMessages = await Promise.all(
@@ -2264,6 +2315,72 @@ export class PromptExecution {
     return undefined;
   }
 
+  #readBatch(calls: readonly ToolCall[], start: number): ToolCall[] {
+    const tools = this.#context.tools;
+    if (!tools?.readConcurrency) return [];
+    let limit = Math.min(16, this.#maxToolCalls - this.#toolCallCount);
+    const batch: ToolCall[] = [];
+    for (
+      let index = start;
+      index < calls.length && batch.length < limit;
+      index++
+    ) {
+      const call = calls[index]!;
+      if (
+        call.providerExecuted ||
+        this.#rejection(call) ||
+        tools.replaySafe?.(call) === false
+      )
+        break;
+      const concurrency = tools.readConcurrency(call) ?? 1;
+      if (!Number.isSafeInteger(concurrency) || concurrency < 2) break;
+      limit = Math.min(limit, concurrency);
+      if (batch.length >= limit) break;
+      batch.push(call);
+    }
+    return batch;
+  }
+
+  #invokeTool(call: ToolCall, idempotencyKey: string): Promise<ToolResult> {
+    const context = this.#context;
+    return context.tools!.executeTool(call, {
+      runId: context.runId,
+      stepId: this.#step.id,
+      variables: context.variables,
+      idempotencyKey,
+      ...(context.workspaces ? { workspaces: context.workspaces } : {}),
+      ...(context.runSandbox ? { runSandbox: context.runSandbox } : {}),
+      ...(this.#sandboxMcpTools.length > 0
+        ? { sandboxMcpTools: this.#sandboxMcpTools }
+        : {}),
+      ...(context.signal ? { signal: context.signal } : {}),
+    });
+  }
+
+  async #recordToolResult(
+    pending: PendingModelResult,
+    toolIndex: number,
+    call: ToolCall,
+    result: ToolResult,
+  ): Promise<void> {
+    this.#toolCallCount += 1;
+    const item = this.#toolTranscript(result);
+    this.#transcript.push(item);
+    this.#dirty = true;
+    delete pending.startedToolIndex;
+    pending.nextToolIndex = toolIndex + 1;
+    this.#pendingReductions.push(item.id);
+    // Commit in model-request order, even when a later read finishes first.
+    await this.#checkpointPending(pending);
+    await this.#context.emit("model.tool.completed", {
+      toolCallId: call.id,
+      toolName: call.name,
+      failed: result.error != null,
+      ...(result.error ? { errorCode: result.error.code } : {}),
+    });
+    await this.#finishToolReductions();
+  }
+
   async #executeToolCalls(pending: PendingModelResult): Promise<void> {
     const context = this.#context;
     const { result } = pending;
@@ -2288,6 +2405,36 @@ export class PromptExecution {
       toolIndex < calls.length;
       toolIndex += 1
     ) {
+      const batch =
+        pending.startedToolIndex === undefined
+          ? this.#readBatch(calls, toolIndex)
+          : [];
+      if (batch.length > 1) {
+        const results = await Promise.allSettled(
+          batch.map(async (call, offset) => {
+            const event = { toolCallId: call.id, toolName: call.name };
+            await context.emit("model.tool.requested", event);
+            await context.emit("model.tool.started", event);
+            context.signal?.throwIfAborted();
+            return this.#invokeTool(
+              call,
+              pending.toolIdempotencyKeys[toolIndex + offset]!,
+            );
+          }),
+        );
+        for (const [offset, outcome] of results.entries()) {
+          // On interruption, uncommitted reads may be replayed with their original keys.
+          if (outcome.status === "rejected") throw outcome.reason;
+          await this.#recordToolResult(
+            pending,
+            toolIndex + offset,
+            batch[offset]!,
+            outcome.value,
+          );
+        }
+        toolIndex = pending.nextToolIndex - 1;
+        continue;
+      }
       const call = calls[toolIndex]!;
       // Provider-executed tools already have their results in the response.
       if (!call.providerExecuted) {
@@ -2361,31 +2508,11 @@ export class PromptExecution {
             pending.startedToolIndex = toolIndex;
             await this.#checkpointPending(pending);
           }
-          const toolResult = await context.tools!.executeTool(call, {
-            runId: context.runId,
-            stepId: this.#step.id,
-            variables: context.variables,
-            idempotencyKey: pending.toolIdempotencyKeys[toolIndex]!,
-            ...(context.workspaces ? { workspaces: context.workspaces } : {}),
-            ...(context.runSandbox ? { runSandbox: context.runSandbox } : {}),
-            ...(context.signal ? { signal: context.signal } : {}),
-          });
-          this.#toolCallCount += 1;
-          const item = this.#toolTranscript(toolResult);
-          this.#transcript.push(item);
-          this.#dirty = true;
-          delete pending.startedToolIndex;
-          pending.nextToolIndex = toolIndex + 1;
-          this.#pendingReductions.push(item.id);
-          // One commit records the result and advances past the call.
-          await this.#checkpointPending(pending);
-          await context.emit("model.tool.completed", {
-            toolCallId: call.id,
-            toolName: call.name,
-            failed: toolResult.error != null,
-            ...(toolResult.error ? { errorCode: toolResult.error.code } : {}),
-          });
-          await this.#finishToolReductions();
+          const toolResult = await this.#invokeTool(
+            call,
+            pending.toolIdempotencyKeys[toolIndex]!,
+          );
+          await this.#recordToolResult(pending, toolIndex, call, toolResult);
           continue;
         }
       }

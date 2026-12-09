@@ -2,7 +2,7 @@ import type {
   SandboxProcessEvent,
   SandboxSpec,
 } from "@clearideas/agent-runtime-sandbox";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ModalSandboxProvider, type ModalSandboxGateway } from "./index.js";
 
@@ -38,6 +38,10 @@ describe("ModalSandboxProvider", () => {
       limits: { timeoutMs: 1_000 },
     };
     const handle = await provider.create(spec);
+    expect(provider.openMcpRelay).toBeUndefined();
+    await expect(
+      provider.create({ ...spec, mcpCatalog: true }),
+    ).rejects.toThrow("gateway does not support MCP commands");
     expect(handle.providerData).toEqual({ sandboxId: "sb-1", region: "ca" });
     await provider.putFiles(handle, []);
     for await (const _event of provider.execute(handle, {
@@ -58,5 +62,41 @@ describe("ModalSandboxProvider", () => {
     expect(() => provider.readFile(handle, "/tmp/secret")).toThrow(
       "normalized beneath /workspace",
     );
+  });
+
+  it("passes the command scope through a relay-capable gateway", async () => {
+    const close = vi.fn(async () => {});
+    const relay = { socket: "/tmp/mcp.sock", token: "grant", close };
+    const gateway: ModalSandboxGateway = {
+      create: async () => ({ sandboxId: "sb-mcp" }),
+      putFiles: vi.fn(),
+      execute: vi.fn(),
+      listFiles: vi.fn(),
+      readFile: vi.fn(),
+      terminate: vi.fn(),
+      openMcpRelay: vi.fn(async () => relay),
+    };
+    const provider = new ModalSandboxProvider(gateway);
+    const handle = await provider.create({
+      image: "python",
+      workingDirectory: "/workspace",
+      network: "none",
+      limits: { timeoutMs: 1_000 },
+      mcpCatalog: true,
+    });
+    const request = async () => ({ result: {} });
+    const options = {
+      signal: new AbortController().signal,
+      tools: [{ name: "docs__read", alias: "docs", sourceTool: "read" }],
+      maxConcurrentCalls: 2,
+    };
+    const active = await provider.openMcpRelay!(handle, request, options);
+    expect(gateway.openMcpRelay).toHaveBeenCalledWith(
+      "sb-mcp",
+      request,
+      options,
+    );
+    await active.close();
+    expect(close).toHaveBeenCalledOnce();
   });
 });

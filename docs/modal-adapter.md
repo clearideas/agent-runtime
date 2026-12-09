@@ -244,3 +244,11 @@ const sandbox = new ProviderSandboxAdapter({
 The gateway implements sandbox creation, file staging, command execution, file
 collection, and termination using the Modal SDK. Apply image, network,
 environment, resource, and output policies before dispatching the request.
+
+To support sandbox MCP in a run sandbox, implement the gateway's optional
+`openMcpRelay(sandboxId, request, options)` hook (`open_mcp_relay` in Python) and supply the provider under
+`workspaceOptions.sandboxProvider` with `sandbox.driver: host`. The gateway
+owns the catalog and transport. It must scope access to the authorized command
+and forward requests to `request` for runtime authorization. A gateway without
+the hook continues to run ordinary sandbox commands and artifacts.
+[Sandbox provider relay requirements](./sandboxes-and-artifacts.md#other-sandbox-providers).

@@ -877,6 +877,64 @@ describe("tool-call safeguards", () => {
     );
   });
 
+  it("batches reads while preserving tool order, serial barriers and the call limit", async () => {
+    const first = call("docs__read");
+    const second = call("docs__read");
+    const write = call("docs__write");
+    const later = [call("docs__read"), call("docs__read")];
+    const excluded = call("docs__read");
+    let finishFirst!: () => void;
+    const waitForSecond = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const completed: string[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    let turn = 0;
+    const { result } = await execute({
+      step: { ...toolStep, tools: ["docs__read", "docs__write"] },
+      limits: { maxToolCallsPerIteration: 5 },
+      tools: {
+        ...readerTools(10),
+        readConcurrency: (request) => (request.name === "docs__read" ? 2 : 1),
+        executeTool: async (request) => {
+          if (request.id === write.id) expect(inFlight).toBe(0);
+          peak = Math.max(peak, ++inFlight);
+          if (request.id === first.id) await waitForSecond;
+          await Promise.resolve();
+          completed.push(request.id);
+          inFlight -= 1;
+          if (request.id === second.id) finishFirst();
+          return { callId: request.id, name: request.name, output: request.id };
+        },
+      },
+      model: {
+        generate: async () =>
+          turn++ === 0
+            ? assistant({ calls: [first, second, write, ...later, excluded] })
+            : assistant({ text: "done" }),
+      },
+    });
+    expect(peak).toBe(2);
+    expect(completed).toEqual([
+      second.id,
+      first.id,
+      write.id,
+      ...later.map(({ id }) => id),
+    ]);
+    const results = result.transcript!.flatMap((item) =>
+      item.content.flatMap((part) =>
+        part.type === "tool-result" ? [part.result] : [],
+      ),
+    );
+    expect(results.map(({ callId }) => callId)).toEqual(
+      [first, second, write, ...later, excluded].map(({ id }) => id),
+    );
+    expect(results.at(-1)).toMatchObject({
+      error: { code: "tool_call_limit_reached" },
+    });
+  });
+
   it("runs without tools from an unavailable optional source and tells the model", async () => {
     const { result, requests, events } = await execute({
       step: { ...toolStep, tools: ["docs__read", "tickets__create"] },

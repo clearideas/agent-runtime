@@ -3,11 +3,14 @@ import type {
   SandboxFileInfo,
   SandboxHandle,
   SandboxInputFile,
+  SandboxMcpRelay,
   SandboxProcessEvent,
   SandboxProvider,
   SandboxSpec,
 } from "@clearideas/agent-runtime-sandbox";
 import { assertSandboxPath } from "@clearideas/agent-runtime-sandbox";
+
+type OpenMcpRelay = NonNullable<SandboxProvider["openMcpRelay"]>;
 
 export interface ModalSandboxGateway {
   create(
@@ -27,6 +30,12 @@ export interface ModalSandboxGateway {
     command: SandboxCommand,
     options?: { signal?: AbortSignal },
   ): AsyncIterable<SandboxProcessEvent>;
+  /** Project the read-only MCP catalog and connect it to the host dispatcher. */
+  openMcpRelay?(
+    sandboxId: string,
+    request: Parameters<OpenMcpRelay>[1],
+    options: Parameters<OpenMcpRelay>[2],
+  ): Promise<SandboxMcpRelay>;
   listFiles(
     sandboxId: string,
     directory: string,
@@ -42,17 +51,28 @@ export interface ModalSandboxGateway {
 
 export class ModalSandboxProvider implements SandboxProvider {
   readonly name: string;
+  readonly openMcpRelay?: OpenMcpRelay;
   readonly #gateway: ModalSandboxGateway;
 
   constructor(gateway: ModalSandboxGateway, name = "modal") {
     this.#gateway = gateway;
     this.name = name;
+    if (gateway.openMcpRelay) {
+      const open = gateway.openMcpRelay.bind(gateway);
+      this.openMcpRelay = (handle, request, options) =>
+        open(this.#id(handle), request, options);
+    }
   }
 
   async create(
     spec: SandboxSpec,
     options?: { signal?: AbortSignal },
   ): Promise<SandboxHandle> {
+    if (spec.mcpCatalog && !this.openMcpRelay) {
+      throw new Error(
+        "The Modal sandbox gateway does not support MCP commands.",
+      );
+    }
     const created = await this.#gateway.create(spec, options);
     if (!created.sandboxId.trim())
       throw new Error("Modal returned an empty sandbox ID.");

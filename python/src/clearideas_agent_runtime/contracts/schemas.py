@@ -481,6 +481,14 @@ StepHistory = union(literal("all"), StepHistoryOptions)
 # ─── Bindings ───────────────────────────────────────────────────────────────
 
 BindingAlias = optional(string(regex=("/^[a-z][a-z0-9-]*$/u", None)))
+MCP_EXPOSURES = ("model", "sandbox")
+McpExposures = array(
+    enum(*MCP_EXPOSURES),
+    min=1,
+    refine=lambda values: (
+        [custom("Duplicate MCP exposure.", [], order="code,path,message")] if len(values) != len(set(values)) else []
+    ),
+)
 
 
 class AgentConnectionBinding(ZodModel):
@@ -488,6 +496,7 @@ class AgentConnectionBinding(ZodModel):
     alias: BindingAlias = None
     tools: optional(array(NonEmpty)) = None
     mode: optional(enum("read", "read_write")) = None
+    expose: optional(McpExposures) = None
     required: optional(Bool) = None
 
 
@@ -710,6 +719,7 @@ class CodeStep(StepBase):
     timeoutMs: optional(integer(gt=0)) = None
     environment: optional(record(Str, Str)) = None
     workspaces: optional(array(NonEmpty)) = None
+    mcpTools: optional(array(NonEmpty)) = None
     sandbox: optional(enum("run", "step")) = None
 
 
@@ -862,6 +872,14 @@ def _validate_code_step_workspaces(steps: Any, aliases: set[str], issues: list[A
             issues.append(
                 custom(
                     f"Code step {step.get('id')} cannot mount workspaces in a per-step sandbox; use sandbox: run.",
+                    [*path, index, "sandbox"],
+                    order="code,message,path",
+                )
+            )
+        if step.get("mcpTools") and step.get("sandbox") != "run":
+            issues.append(
+                custom(
+                    f"Code step {step.get('id')} must use sandbox: run to call sandbox MCP tools.",
                     [*path, index, "sandbox"],
                     order="code,message,path",
                 )

@@ -132,6 +132,9 @@ models:
 ```
 
 Base URLs must use HTTP or HTTPS and cannot contain embedded credentials.
+For OpenAI-compatible endpoints that accept assistant reasoning history in
+`reasoning`, such as Cerebras, set `reasoningHistoryField: reasoning` on the
+provider. The default field is `reasoning_content`.
 
 ## Custom model adapters
 

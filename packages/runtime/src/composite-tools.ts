@@ -40,6 +40,18 @@ export class CompositeToolAdapter implements ToolAdapter {
     return tools;
   }
 
+  async listSandboxTools(): Promise<AgentTool[]> {
+    const tools = new Map<string, AgentTool>();
+    for (const adapter of this.#adapters) {
+      for (const tool of (await adapter.listSandboxTools?.()) ?? []) {
+        if (tools.has(tool.name))
+          throw new Error(`Sandbox MCP tool name collision: ${tool.name}.`);
+        tools.set(tool.name, tool);
+      }
+    }
+    return [...tools.values()];
+  }
+
   isToolExcluded(name: string): boolean {
     return (
       !this.#routes.has(name) &&
@@ -58,6 +70,10 @@ export class CompositeToolAdapter implements ToolAdapter {
 
   replaySafe(call: ToolCall): boolean | undefined {
     return this.#routes.get(call.name)?.replaySafe?.(call);
+  }
+
+  readConcurrency(call: ToolCall): number | undefined {
+    return this.#routes.get(call.name)?.readConcurrency?.(call);
   }
 
   async executeTool(

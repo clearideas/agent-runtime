@@ -603,7 +603,7 @@ describe.skipIf(!hasPython)("ProviderRunSandbox", { timeout: 60_000 }, () => {
           "value = open(mounts['code']['path'] + '/data.txt').read().strip()",
           "variables = json.load(open(os.environ['AGENT_VARIABLES_FILE']))",
           "print(json.dumps({'value': int(value) * variables['factor'], 'safe': os.environ.get('SAFE'), 'secret': os.environ.get('SECRET')}))",
-          "open(os.environ['AGENT_OUTPUT_DIRECTORY'] + '/report.txt', 'w').write('done')",
+          "open(os.environ['AGENT_OUTPUT_DIRECTORY'] + '/crew report.txt', 'w').write('done')",
         ].join("\n"),
         variables: { factor: 2 },
         environment: { SAFE: "yes", SECRET: "no" },
@@ -621,7 +621,7 @@ describe.skipIf(!hasPython)("ProviderRunSandbox", { timeout: 60_000 }, () => {
       exitCode: 0,
     });
     expect(result.artifacts).toEqual([
-      { id: "artifact-1", name: "report.txt", mediaType: "text/plain" },
+      { id: "artifact-1", name: "crew report.txt", mediaType: "text/plain" },
     ]);
     await session.close("completed");
   });

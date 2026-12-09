@@ -1,4 +1,7 @@
-import type { RunSandboxProvider } from "@clearideas/agent-runtime-core/ports";
+import type {
+  RunSandboxProvider,
+  ToolAdapter,
+} from "@clearideas/agent-runtime-core/ports";
 import {
   BubblewrapSandboxProvider,
   DockerSandboxProvider,
@@ -13,6 +16,8 @@ import type { ValueResolutionContext } from "./values.js";
 export interface ConfiguredRunSandboxOptions extends RunSandboxHostHooks {
   /** Required for `sandbox.driver: host`; ignored for docker and bubblewrap. */
   sandboxProvider?: SandboxProvider;
+  /** Configured connection adapter used by the sandbox MCP relay. */
+  mcpTools?: ToolAdapter;
 }
 
 /** Create the run sandbox provider declared by the `sandbox` configuration section. */
@@ -45,9 +50,17 @@ export const createConfiguredRunSandbox = (
     image = definition.image ?? "host";
   }
   const helperSource = definition.helper?.source;
+  if (options.mcpTools && !provider.openMcpRelay) {
+    throw new Error(
+      `Sandbox provider ${provider.name} does not support sandbox MCP commands.`,
+    );
+  }
   return new ProviderRunSandbox({
     provider,
     image,
+    ...(options.mcpTools
+      ? { mcp: { tools: options.mcpTools, ...definition.mcp } }
+      : {}),
     ...(definition.helper?.command ||
     (helperSource && typeof helperSource === "object")
       ? {

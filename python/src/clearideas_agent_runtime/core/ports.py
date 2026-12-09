@@ -14,7 +14,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from .._js import strings as js_strings
 from .._js import time as js_time
@@ -184,6 +184,8 @@ class ToolExecutionContext:
     workspaces: list[ResolvedWorkspace] | None = None
     run_sandbox: Callable[[], Awaitable[Any]] | None = None
     signal: AbortSignal | None = None
+    exposure: Literal["model", "sandbox"] | None = None
+    sandbox_mcp_tools: list[str] | None = None
 
 
 class ConnectionCredentialProvider(Protocol):
@@ -191,7 +193,7 @@ class ConnectionCredentialProvider(Protocol):
 
 
 class ToolAdapter(Protocol):
-    """``is_tool_excluded`` and ``unavailable_tool_reason`` are optional."""
+    """Discovery, execution, and optional MCP discovery and scheduling hooks."""
 
     async def list_tools(self) -> list[JsonObject]: ...
     async def execute_tool(self, call: JsonObject, context: ToolExecutionContext) -> JsonObject: ...

@@ -23,8 +23,9 @@ from .._js import time as js_time
 from .._js.abort import AbortController, AbortSignal
 from .._js.errors import Error, error_message
 from .._js.ops import to_string
-from ..core.ports import ResolvedWorkspace, is_safe_workspace_path
+from ..core.ports import ResolvedWorkspace, ToolExecutionContext, is_safe_workspace_path
 from .contracts import assert_sandbox_path, assert_sandbox_resource_limits
+from .mcp import SandboxMcpRelay
 from .policy import (
     DEFAULT_HELPER_COMMAND,
     SANDBOX_HELPER_PATH,
@@ -154,9 +155,19 @@ class ProviderRunSandbox:
         now: Callable[[], datetime] | None = None,
         authorize_sandbox: Callable[[JsonObject], Any] | None = None,
         authorize_command: Callable[[JsonObject, JsonObject], Any] | None = None,
+        mcp: JsonObject | None = None,
     ) -> None:
         if not js_strings.trim(image):
             raise Error("Run sandbox requires an image.")
+        if mcp is not None:
+            if not callable(getattr(provider, "open_mcp_relay", None)) or not callable(
+                getattr(mcp.get("tools"), "list_sandbox_tools", None)
+            ):
+                raise Error("Sandbox MCP requires a provider relay and an MCP tool adapter.")
+            for key, maximum in (("maxCallsPerCommand", 1024), ("maxConcurrentCalls", 16)):
+                if key in mcp and (type(mcp[key]) is not int or not 1 <= mcp[key] <= maximum):
+                    raise Error(f"Sandbox MCP {key} must be between 1 and {maximum}.")
+        self._mcp = mcp
         self._provider = provider
         self._image = image
         self.policy = resolve_run_sandbox_policy(commands=commands, shell=shell, limits=limits)
@@ -229,6 +240,7 @@ class ProviderRunSandbox:
             profiles=self._profiles,
             allowed_environment=self._allowed_environment,
             authorize_command=self._authorize_command,
+            mcp=self._mcp,
             request=request,
             mounts=mounts,
             now=self._now,
@@ -318,6 +330,8 @@ class ProviderRunSandbox:
         }
         if attachments:
             spec["attachments"] = attachments
+        if self._mcp is not None:
+            spec["mcpCatalog"] = True
         spec["metadata"] = {"agent-runtime.run": run_id, "agent-runtime.kind": "run-sandbox"}
         return spec
 
@@ -340,7 +354,9 @@ class ProviderRunSandboxSession:
         request: JsonObject,
         mounts: list[_Mount],
         now: Callable[[], datetime],
+        mcp: JsonObject | None = None,
     ) -> None:
+        self._mcp = mcp
         self.id = handle["id"]
         self._handle = handle
         self._provider = provider
@@ -626,7 +642,16 @@ class ProviderRunSandboxSession:
         stderr = _Bounded()
         exit_code = -1
         exit_signal: str | None = None
+        relay = None
+        mcp_calls: list[JsonObject] = []
         try:
+            if (request.get("mcp") or {}).get("tools"):
+                relay = await self._open_mcp_relay(
+                    request, command_id, mcp_calls, AbortSignal.any([signal, AbortSignal.timeout(admitted.timeout_ms)])
+                )
+                command["environment"]["AGENT_MCP_SOCKET"] = relay.socket
+                if relay.token:
+                    command["environment"]["AGENT_MCP_SCOPE_TOKEN"] = relay.token
             async for event in provider.execute(handle, command, signal=signal):
                 if event["type"] == "stdout":
                     stdout.append(event["data"], limits["maxStdoutBytes"])
@@ -640,6 +665,9 @@ class ProviderRunSandboxSession:
                 raise
             exit_code = -1
             stderr.append(error_message(error), limits["maxStderrBytes"])
+        finally:
+            if relay is not None:
+                await relay.close()
         completed_at = self._now()
         duration_ms = max(0, js_time.to_ms(completed_at) - js_time.to_ms(started_at))
         self._sandbox_seconds_used += duration_ms / 1_000
@@ -682,6 +710,8 @@ class ProviderRunSandboxSession:
         if artifacts:
             record["artifacts"] = [artifact["id"] for artifact in artifacts]
         record["ignoredPaths"] = ignored_paths
+        if mcp_calls:
+            record["mcpCalls"] = js_json.to_json_value(mcp_calls)
         record["budget"] = {
             "commandsUsed": self._commands_used,
             "commandsLimit": self._run_budget["maxCommands"],
@@ -717,6 +747,115 @@ class ProviderRunSandboxSession:
         if artifacts:
             result["artifacts"] = artifacts
         return result
+
+    async def _open_mcp_relay(
+        self, request: JsonObject, command_id: str, mcp_calls: list[JsonObject], signal: AbortSignal
+    ) -> SandboxMcpRelay:
+        mcp = self._mcp
+        if mcp is None:
+            raise Error("Sandbox MCP is unavailable in this run sandbox.")
+        scope = request["mcp"]
+        wanted = set(scope["tools"])
+        catalog = {tool["name"]: tool for tool in await mcp["tools"].list_sandbox_tools() if tool["name"] in wanted}
+        signal.throw_if_aborted()
+        for name in scope["tools"]:
+            if name not in catalog:
+                raise Error(f'Sandbox MCP tool "{name}" is not available.')
+        scoped_tools = []
+        for name, tool in catalog.items():
+            metadata = tool.get("metadata") or {}
+            alias = metadata.get("connectionAlias")
+            source = metadata.get("sourceTool")
+            scoped_tools.append(
+                {
+                    "name": name,
+                    "alias": alias if isinstance(alias, str) else "mcp",
+                    "sourceTool": source if isinstance(source, str) else name,
+                }
+            )
+        by_source = {(item["alias"], item["sourceTool"]): item["name"] for item in scoped_tools}
+        limit = mcp.get("maxCallsPerCommand", 64)
+        run = self._request
+        step_id = request["stepId"]
+
+        def failure(code: str, message: str) -> JsonObject:
+            return {"error": {"code": code, "message": message}}
+
+        async def dispatch(input: JsonObject, call_signal: AbortSignal) -> JsonObject:
+            operation = input.get("op")
+            if operation == "list":
+                return {"output": [{"connection": item["alias"], "tool": item["sourceTool"]} for item in scoped_tools]}
+            connection, source = input.get("connection"), input.get("tool")
+            name = (
+                by_source.get((connection, source))
+                if isinstance(connection, str) and isinstance(source, str)
+                else input.get("name")
+            )
+            tool = catalog.get(name) if isinstance(name, str) else None
+            if tool is None:
+                return failure("tool_not_allowed", "Tool is outside this step's sandbox MCP scope.")
+            if operation == "describe":
+                return {
+                    "output": {
+                        key: tool[key] for key in ("name", "description", "inputSchema", "outputSchema") if key in tool
+                    }
+                }
+            arguments = input.get("arguments")
+            if operation != "call" or not isinstance(arguments, dict):
+                return failure("invalid_request", "Expected an MCP call with JSON object arguments.")
+            if len(mcp_calls) >= limit:
+                return failure(
+                    "tool_call_limit_reached", f"This sandbox command has reached its {limit}-call MCP limit."
+                )
+            call_id = f"{command_id}-mcp-{len(mcp_calls) + 1}"
+            evidence = {"commandId": command_id, "toolCallId": call_id, "toolName": tool["name"]}
+            invocation = {"id": call_id, "tool": tool["name"], "status": "started"}
+            mcp_calls.append(invocation)
+            await run["emit"]("sandbox.mcp.started", {**evidence, "arguments": arguments}, step_id)
+            error_code = None
+            try:
+                call_signal.throw_if_aborted()
+                result = await mcp["tools"].execute_tool(
+                    {"id": call_id, "name": tool["name"], "input": arguments},
+                    ToolExecutionContext(
+                        run_id=run["runId"],
+                        step_id=step_id,
+                        variables=scope["variables"],
+                        workspaces=run["workspaces"],
+                        exposure="sandbox",
+                        signal=call_signal,
+                        idempotency_key=f"{run['runId']}/{call_id}",
+                    ),
+                )
+                error = result.get("error")
+                if error is not None:
+                    error_code = error["code"]
+                    response = failure(error_code, error["message"])
+                else:
+                    response = {"output": result.get("output")}
+            except (Exception, asyncio.CancelledError) as error:
+                error_code = (
+                    "tool_cancelled"
+                    if call_signal.aborted or isinstance(error, asyncio.CancelledError)
+                    else "mcp_tool_failed"
+                )
+                response = failure(error_code, error_message(error))
+            invocation["status"] = "failed" if error_code is not None else "completed"
+            if error_code is not None:
+                invocation["errorCode"] = error_code
+                evidence["errorCode"] = error_code
+            await run["emit"]("sandbox.mcp.completed", {**evidence, "failed": error_code is not None}, step_id)
+            return response
+
+        return await self._provider.open_mcp_relay(
+            self._handle,
+            dispatch,
+            {
+                "signal": signal,
+                "maxConcurrentCalls": min(mcp.get("maxConcurrentCalls", 1), limit),
+                "tools": scoped_tools,
+            },
+        )
 
     def _environment(self, admitted: AdmittedCommand, request: JsonObject) -> dict[str, str]:
         environment = {

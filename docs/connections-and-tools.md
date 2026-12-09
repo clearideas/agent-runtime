@@ -77,6 +77,157 @@ tools are unavailable and why, and a `TOOLS_UNAVAILABLE` diagnostic is
 emitted. Tools from a required connection that cannot be reached fail the run
 before it starts.
 
+## MCP commands in a run sandbox
+
+Set `expose` on a host connection and the agent binding to choose where tools
+can run. Both default to `[model]` for existing agents. A binding may select a
+subset of the host's allowed surfaces. For example, a host can allow both
+surfaces and an agent can use only the sandbox:
+
+```yaml
+# Runtime config
+version: "1.0"
+connections:
+  documents:
+    driver: mcp
+    url: { env: DOCUMENTS_MCP_URL }
+    auth:
+      type: bearer
+      token: { env: DOCUMENTS_MCP_TOKEN }
+    mode: read
+    expose: [model, sandbox]
+    tools: [search, read]
+    readTools: [search, read]
+workspaces:
+  scratch:
+    driver: local
+    root: ./scratch
+    mode: read_write
+sandbox:
+  driver: docker
+  image: python:3.12-slim
+  shell: { enabled: true, modes: [read_write] }
+  mcp: { maxCallsPerCommand: 64 }
+```
+
+```yaml
+# Agent manifest
+schemaVersion: "1.0"
+connections:
+  - ref: documents
+    alias: docs
+    expose: [sandbox]
+workspaces:
+  - ref: scratch
+    tools: [shell]
+steps:
+  - id: answer
+    type: prompt
+    prompt: Find release notes using the connected documents.
+    tools: [docs__search, scratch__shell]
+```
+
+The prompt step's `tools` list sets its MCP scope. With `[sandbox]`, model
+requests receive the shell tool and guidance to inspect the input and result
+schemas with `--help` before calling an unfamiliar tool. With
+`[model, sandbox]`, the selected MCP tools are also registered as model tools.
+A code step selects its sandbox catalog with `sandbox: run` and, for example,
+`mcpTools: [docs__search]`.
+
+Inside an authorized shell command or code step, run:
+
+```sh
+ls /workspace/mcp/docs/tools
+/workspace/mcp/docs/tools/search --help
+/workspace/mcp/docs/tools/search --args '{"query":"release notes"}' > results.json
+```
+
+Each selected tool has its own executable path under
+`/workspace/mcp/<connection-alias>/tools/<tool-name>`. The provider mounts that
+directory read-only. Its entries appear for the authorized command and are
+removed when the command ends. The runtime gives names that cannot be used as
+a safe path segment a stable hashed filename. List the directory to discover
+the available tools. `--help` returns the tool name, description, input schema,
+and the output schema when the server declares one. The output schema describes
+`structuredContent` inside the full MCP result. If a tool has no output schema,
+inspect one result before assuming its fields. Unstructured results use `content`.
+`--stdin` accepts JSON arguments from standard input. A successful call writes
+the MCP result object to stdout. A failed call writes an error to stderr and
+returns a nonzero exit status. Ordinary redirection and subprocess APIs let
+code keep raw results in the sandbox and print only the data the model needs.
+
+The TypeScript and Python runtimes include relays for Docker and Linux Bubblewrap. Docker
+requires Python 3 in the image. Bubblewrap uses the host’s Python 3 with the
+system binds needed to run it inside each command. Modal and other host
+providers can opt in with a compatible relay. Both built-in providers keep
+networking disabled. The host maintains the MCP connection and credentials.
+The relay admits only the selected read tools and uses the same metadata
+verification and authorization hooks as model calls. The hook receives
+`exposure: "sandbox"` for sandbox calls.
+[Provider support and requirements](./sandboxes-and-artifacts.md#sandbox-mcp).
+
+The host can set `sandbox.mcp.maxCallsPerCommand` from 1 to 1024, defaulting to 64. The existing command, duration, output, and run limits still apply. The
+relay bounds a request at 128 KiB and a response at 8 MiB. It records each
+admitted call in `sandbox.mcp.started` and `sandbox.mcp.completed` events with
+its run, step, command, tool and status. The tool or step result also stores
+the call IDs, names and statuses in the command record. The start event carries
+the arguments, so hosts should handle the event with the same care as tool
+inputs. Results stay in the sandbox unless the command prints or exports them.
+
+Docker and Bubblewrap reuse one MCP relay per run sandbox. The runtime projects
+the selected tools and issues a command token when an authorized command
+starts. The relay checks that token and the selected MCP scope on each call.
+Ending a command revokes its token and removes its projected tools. Commands
+in a run share the sandbox process and filesystem boundary, so host policy
+should treat code in the same run as co-resident. Read/write MCP bindings
+remain available through model exposure.
+
+Python programs can import the bundled client from the read-only MCP mount.
+The client uses the same command scope as the executables and returns parsed
+MCP results in the current Python process. `list_tools()` returns dictionaries
+with `connection` and `tool` keys. Pass a selected entry to `describe(**entry)`
+to get the same schemas as `--help`.
+
+```python
+import sys
+
+sys.path.insert(0, "/workspace/mcp")
+from mcp_client import call, describe, list_tools
+
+tools = list_tools()
+schema = describe("docs", "search")
+result = call("docs", "search", {"query": "release notes"})
+```
+
+## Concurrent MCP reads
+
+Set a connection's `maxConcurrentReads` to let the prompt executor overlap
+independent reads from one model response. Eligible tools are in the host's
+`readTools` list and have no conflicting read-only or destructive hint. The
+executor groups consecutive eligible calls, retains model-request order in
+the transcript, and checkpoints results with their original idempotency keys.
+Writes, workspace commands, and calls from adapters without read concurrency
+support form serial boundaries.
+
+Set `sandbox.mcp.maxConcurrentCalls` for the sandbox relay to overlap requests
+from the same sandbox command. The command can start independent lookups
+from concurrent subprocesses and wait for their results. The limit also
+applies to discovery requests. The existing `maxCallsPerCommand` still
+bounds the total number of tool calls.
+
+Both settings accept 1–16 and default to 1. For example, on a host with a
+`documents` connection and a supported run sandbox, add these fields to the existing
+configuration:
+
+```yaml
+connections:
+  documents:
+    maxConcurrentReads: 4
+sandbox:
+  mcp:
+    maxConcurrentCalls: 4
+```
+
 ## Verifying MCP tool metadata
 
 An MCP server supplies each tool's name, description, and input schema. Agent
@@ -88,15 +239,19 @@ is created and different metadata later.
 
 `toolIntegrity` pins the metadata the host approved. At discovery, Agent
 Runtime computes a digest for every tool the connection exposes and compares it
-with the pinned value before the definition reaches a model.
+with the pinned value before the definition reaches a model or sandbox catalog.
 
 <<< ../examples/manifests/documents.config.yaml
 
-The digest covers `name`, `title`, `description`, `inputSchema`, and
-`annotations` in a canonical form: keys are sorted recursively, empty or absent
-top-level fields are equivalent, and nested `null` values and array order are
-preserved. Fields that never reach a model, such as `outputSchema` and `_meta`,
-are ignored.
+The original `sha256:` digest covers `name`, `title`, `description`,
+`inputSchema`, and `annotations`. The `sha256v2:` digest also covers
+`outputSchema`. Digests sort keys recursively, treat empty and absent
+top-level fields alike, and preserve nested `null` values and array order.
+Both versions ignore `_meta`. Existing `sha256:` pins still authorize the tool
+and its input schema. To expose a pinned tool's output schema in the sandbox,
+review the schema and replace the pin with the `sha256v2:` digest from
+`connections inspect`. For unpinned connections, declared output schemas
+are available in sandbox discovery.
 
 Print the block for a configured connection after reviewing the discovered
 tools:
@@ -114,7 +269,7 @@ Rules:
 
 - When a connection has no `toolIntegrity`, behavior is unchanged: nothing is
   verified.
-- When it does, every tool the connection exposes to a model must have a
+- When it does, every exposed tool must have a
   matching digest. A changed definition is a `mismatch`; an exposed tool with
   no digest is `unpinned`. Tools outside the agent binding's narrowed list are
   not checked, so a host can pin only the tools agents use.

@@ -2897,6 +2897,7 @@ export class AgentRuntime {
     const expressions: Array<{ stepId: string; label: string; value: string }> =
       [];
     const toolNames = new Map<string, string[]>();
+    const codeMcpNames = new Map<string, string[]>();
     const visit = (steps: readonly AgentStep[]): void => {
       for (const step of steps) {
         if (!this.#executors.has(step.type)) {
@@ -2912,6 +2913,8 @@ export class AgentRuntime {
           });
         if (step.type === "prompt" && step.tools?.length)
           toolNames.set(step.id, step.tools);
+        if (step.type === "code" && step.mcpTools?.length)
+          codeMcpNames.set(step.id, step.mcpTools);
         if (step.type === "loop") {
           if (step.loop.condition?.trim())
             expressions.push({
@@ -2969,12 +2972,23 @@ export class AgentRuntime {
       }
     }
 
-    if (toolNames.size > 0) {
+    if (toolNames.size > 0 || codeMcpNames.size > 0) {
       const tools = this.#dependencies.tools;
       if (tools) {
-        const available = new Set(
-          (await tools.listTools()).map((tool) => tool.name),
-        );
+        const modelTools = toolNames.size > 0 ? await tools.listTools() : [];
+        const sandboxTools = (await tools.listSandboxTools?.()) ?? [];
+        const sandboxNames = new Set(sandboxTools.map((tool) => tool.name));
+        const available = new Set([
+          ...modelTools.map((tool) => tool.name),
+          ...sandboxNames,
+        ]);
+        for (const [stepId, names] of codeMcpNames) {
+          const unknown = names.filter((name) => !sandboxNames.has(name));
+          if (unknown.length > 0)
+            problems.push(
+              `Code step ${stepId} names unavailable sandbox MCP tools: ${unknown.join(", ")}.`,
+            );
+        }
         for (const [stepId, names] of toolNames) {
           const unknown = names.filter(
             (name) =>
@@ -2988,6 +3002,10 @@ export class AgentRuntime {
             );
           }
         }
+      } else if (codeMcpNames.size > 0) {
+        problems.push(
+          "Code steps with MCP tools require a ToolAdapter with sandbox MCP exposure.",
+        );
       }
     }
 

@@ -1,5 +1,12 @@
 # @clearideas/agent-runtime-execution
 
+## 1.2.0
+
+### Patch Changes
+
+- Updated dependencies [32bfbf7]
+  - @clearideas/agent-runtime-contracts@1.2.0
+
 ## 1.1.2
 
 ### Patch Changes

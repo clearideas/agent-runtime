@@ -241,6 +241,9 @@ async def test_modal_provider_maps_the_lifecycle_to_a_gateway() -> None:
 
     provider = ModalSandboxProvider(Gateway())
     handle = await provider.create(spec(image="img"))
+    assert provider.open_mcp_relay is None
+    with pytest.raises(Error, match="gateway does not support MCP commands"):
+        await provider.create(spec(mcpCatalog=True))
     assert handle["providerData"] == {"sandboxId": "sb-1", "region": "us"}
     await provider.put_files(handle, [{"path": "/workspace/a", "content": "x"}])
     assert [event async for event in provider.execute(handle, {"command": "ls", "cwd": "/workspace"})] == [
@@ -253,3 +256,28 @@ async def test_modal_provider_maps_the_lifecycle_to_a_gateway() -> None:
         await provider.terminate({"id": "x", "provider": "docker", "providerData": {}})
     await provider.terminate(handle)
     assert calls[-1] == ("terminate", "sb-1")
+
+    class RelayGateway(Gateway):
+        async def open_mcp_relay(self, sandbox_id, request, options):
+            calls.append(("relay", sandbox_id, options["tools"]))
+            assert await request({"op": "list"}, options["signal"]) == {"output": []}
+            return relay
+
+    from clearideas_agent_runtime._js.abort import AbortSignal
+    from clearideas_agent_runtime.sandbox.mcp import SandboxMcpRelay
+
+    async def close_relay():
+        calls.append(("relay-closed",))
+
+    async def dispatch(_request, _signal):
+        return {"output": []}
+
+    relay = SandboxMcpRelay("/tmp/mcp.sock", close_relay, "command-grant")
+    supported = ModalSandboxProvider(RelayGateway())
+    handle = await supported.create(spec(mcpCatalog=True))
+    tools = [{"name": "docs__read", "alias": "docs", "sourceTool": "read"}]
+    active = await supported.open_mcp_relay(handle, dispatch, {"signal": AbortSignal(), "tools": tools})
+    assert active is relay
+    await active.close()
+    await supported.terminate(handle)
+    assert calls[-3:] == [("relay", "sb-1", tools), ("relay-closed",), ("terminate", "sb-1")]

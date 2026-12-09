@@ -33,13 +33,13 @@ from ..contracts._zod import (
     union,
     unknown,
 )
-from ..contracts.schemas import WORKSPACE_MODES
+from ..contracts.schemas import WORKSPACE_MODES, McpExposures
 from ..sandbox.policy import resolve_run_sandbox_policy
 
 JsonObject = dict[str, Any]
 
 AGENT_RUNTIME_CONFIG_SCHEMA_VERSION = "1.0"
-MCP_TOOL_DIGEST_PATTERN = "/^sha256:[0-9a-f]{64}$/u"
+MCP_TOOL_DIGEST_PATTERN = "/^sha256(?:v2)?:[0-9a-f]{64}$/u"
 
 Name = string(min=1, regex=("/^[a-z][a-z0-9-]*$/u", None))
 EnvironmentName = string(min=1, regex=("/^[A-Za-z_][A-Za-z0-9_]*$/u", None))
@@ -77,6 +77,7 @@ class ProviderDefinition(ZodModel):
     headers: optional(record(Str, EnvironmentReference)) = None
     includeUsage: optional(Bool) = None
     supportsStructuredOutputs: optional(Bool) = None
+    reasoningHistoryField: optional(enum("reasoning_content", "reasoning")) = None
 
 
 class LunaBinding(ZodModel):
@@ -124,7 +125,10 @@ McpConnectionAuth = discriminated("type", _AuthNone, _AuthBearer, _AuthOauth, _A
 
 
 class McpToolIntegrity(ZodModel):
-    digests: record(NonEmpty, string(regex=(MCP_TOOL_DIGEST_PATTERN, "Expected a sha256:<64 hex> tool digest.")))
+    digests: record(
+        NonEmpty,
+        string(regex=(MCP_TOOL_DIGEST_PATTERN, "Expected a sha256 or sha256v2 tool digest with 64 hex digits.")),
+    )
     onFailure: enum("fail", "exclude") = "fail"
 
 
@@ -136,11 +140,13 @@ class McpConnectionDefinition(ZodModel):
     bearerToken: optional(EnvironmentReference) = None
     headers: optional(record(Str, EnvironmentReference)) = None
     mode: enum("read", "read_write") = "read"
+    expose: optional(McpExposures) = None
     tools: array(NonEmpty, min=1)
     readTools: array(NonEmpty) = []
     required: Bool = False
     connectTimeoutMs: PositiveInt = 10_000
     toolTimeoutMs: PositiveInt = 30_000
+    maxConcurrentReads: optional(integer(ge=1, le=16)) = None
     toolIntegrity: optional(McpToolIntegrity) = None
 
 
@@ -227,6 +233,11 @@ class SandboxShell(ZodModel):
     modes: optional(array(enum(*WORKSPACE_MODES), min=1)) = None
 
 
+class SandboxMcpDefinition(ZodModel):
+    maxCallsPerCommand: optional(integer(ge=1, le=1024)) = None
+    maxConcurrentCalls: optional(integer(ge=1, le=16)) = None
+
+
 class SandboxDefinition(ZodModel):
     driver: enum("docker", "bubblewrap", "host")
     image: optional(NonEmpty) = None
@@ -234,6 +245,7 @@ class SandboxDefinition(ZodModel):
     binds: optional(array(NonEmpty)) = None
     helper: optional(SandboxHelper) = None
     limits: optional(SandboxLimits) = None
+    mcp: optional(SandboxMcpDefinition) = None
     commands: record(_CommandName, SandboxCommandDefinition) = {}
     shell: SandboxShell = SandboxShell.model_validate({"enabled": False})
     allowedEnvironment: optional(array(string(regex=("/^[A-Za-z_][A-Za-z0-9_]*$/u", None)))) = None

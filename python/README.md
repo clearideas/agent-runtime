@@ -104,6 +104,16 @@ The CLI is `agent-runtime-py` and accepts the same arguments as the TypeScript
 Contract data stays JSON dictionaries with camelCase keys; Python APIs are
 snake_case. See [PORTING_NOTES.md](PORTING_NOTES.md).
 
+## Sandbox MCP
+
+Python and TypeScript share the same MCP exposure settings. The host
+connection can allow `expose: [model, sandbox]`. Set `expose: [sandbox]` on
+an agent connection binding to use its approved read tools from Docker or
+Linux Bubblewrap commands. The host retains connection credentials and
+authorizes each call. The optional `mcpTools` field selects tools for a code
+step with `sandbox: run`.
+[Complete configuration and discovery examples](../docs/connections-and-tools.md#mcp-commands-in-a-run-sandbox).
+
 ## Model layer
 
 The TypeScript runtime calls providers through the AI SDK; the Python runtime

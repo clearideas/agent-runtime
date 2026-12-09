@@ -21,6 +21,7 @@ VALID: dict[str, Any] = {
             "driver": "openai-compatible",
             "baseURL": "http://localhost:11434/v1",
             "includeUsage": True,
+            "reasoningHistoryField": "reasoning",
             "headers": {"x-team": {"env": "TEAM"}},
         },
     },
@@ -39,9 +40,11 @@ VALID: dict[str, Any] = {
             "url": {"env": "DOCS_URL"},
             "auth": {"type": "bearer", "token": {"env": "DOCS_TOKEN"}},
             "mode": "read_write",
+            "expose": ["model", "sandbox"],
             "tools": ["search", "write"],
             "readTools": ["search"],
-            "toolIntegrity": {"digests": {"search": DIGEST}, "onFailure": "exclude"},
+            "maxConcurrentReads": 8,
+            "toolIntegrity": {"digests": {"search": "sha256v2:" + "a" * 64}, "onFailure": "exclude"},
         }
     },
     "workspaces": {
@@ -54,6 +57,7 @@ VALID: dict[str, Any] = {
         "allowedImages": ["python:3.12-slim"],
         "helper": {"source": {"path": "./agent-fs.py"}},
         "limits": {"memoryMb": 512, "cpuCount": 0.5},
+        "mcp": {"maxCallsPerCommand": 128, "maxConcurrentCalls": 8},
         "commands": {
             "lint": {"program": "ruff", "args": {"maxCount": 4, "allowPatterns": ["^check$"]}, "workspaces": ["repo"]}
         },
@@ -73,6 +77,9 @@ INVALID_EDITS: list[tuple[list[Any], Any]] = [
     (["providers", "local", "baseURL"], None),
     (["models", "fast", "provider"], "missing"),
     (["connections", "docs", "readTools"], ["nope"]),
+    (["connections", "docs", "expose"], ["sandbox", "sandbox"]),
+    (["connections", "docs", "maxConcurrentReads"], 17),
+    (["sandbox", "mcp", "maxCallsPerCommand"], 1025),
     (["connections", "docs", "mode"], "read"),
     (["connections", "docs", "bearerToken"], {"env": "X"}),
     (["connections", "docs", "headers"], {"Authorization": {"env": "X"}}),

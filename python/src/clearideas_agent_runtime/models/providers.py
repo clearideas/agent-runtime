@@ -50,6 +50,7 @@ def create_model_factory(
     headers: Mapping[str, str] | None = None,
     include_usage: bool | None = None,
     supports_structured_outputs: bool | None = None,
+    reasoning_history_field: str | None = None,
 ) -> ProviderModelFactory:
     """A factory from model id to a pydantic-ai model for one configured provider."""
     default_headers = dict(headers or {})
@@ -80,9 +81,8 @@ def create_model_factory(
                         "supports_json_object_output": True,
                         # Like the AI SDK's compatible provider: the widely supported field.
                         "openai_chat_supports_max_completion_tokens": False,
-                        # ... and reasoning sent back in `reasoning_content`.
                         "openai_chat_send_back_thinking_parts": "field",
-                        "openai_chat_thinking_field": "reasoning_content",
+                        "openai_chat_thinking_field": reasoning_history_field or "reasoning_content",
                     },
                 )
                 return ResolvedModel(OpenAIChatModel(model_id, provider=provider, profile=profile), driver, name)
