@@ -1,5 +1,21 @@
 # @clearideas/agent-runtime-server
 
+## 1.2.0
+
+### Patch Changes
+
+- Updated dependencies [32bfbf7]
+  - @clearideas/agent-runtime-config@1.2.0
+  - @clearideas/agent-runtime-contracts@1.2.0
+  - @clearideas/agent-runtime-core@1.2.0
+  - @clearideas/agent-runtime-sandbox@1.2.0
+  - @clearideas/agent-runtime-step-prompt@1.2.0
+  - @clearideas/agent-runtime-step-standard@1.2.0
+  - @clearideas/agent-runtime-condition-jexl@1.2.0
+  - @clearideas/agent-runtime-step-loop@1.2.0
+  - @clearideas/agent-runtime-store-local@1.2.0
+  - @clearideas/agent-runtime-store-sqlite@1.2.0
+
 ## 1.1.2
 
 ### Patch Changes
