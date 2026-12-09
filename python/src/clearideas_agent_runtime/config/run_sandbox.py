@@ -16,6 +16,7 @@ def create_configured_run_sandbox(
     sandbox_provider: Any = None,
     authorize_sandbox: Any = None,
     authorize_command: Any = None,
+    mcp_tools: Any = None,
 ) -> ProviderRunSandbox | None:
     definition = config.get("sandbox")
     if not definition:
@@ -33,6 +34,8 @@ def create_configured_run_sandbox(
             )
         provider = sandbox_provider
         image = definition.get("image") or "host"
+    if mcp_tools is not None and not callable(getattr(provider, "open_mcp_relay", None)):
+        raise Error(f"Sandbox provider {provider.name} does not support sandbox MCP commands.")
     helper = definition.get("helper") or {}
     source = helper.get("source")
     return ProviderRunSandbox(
@@ -46,4 +49,5 @@ def create_configured_run_sandbox(
         allowed_environment=definition.get("allowedEnvironment"),
         authorize_sandbox=authorize_sandbox,
         authorize_command=authorize_command,
+        mcp={"tools": mcp_tools, **(definition.get("mcp") or {})} if mcp_tools is not None else None,
     )

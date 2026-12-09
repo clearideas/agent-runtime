@@ -378,6 +378,8 @@ export interface RunSandboxCommandRequest {
   alias?: string;
   kind: "builtin" | "command" | "shell" | "code";
   name: string;
+  /** Step-scoped capabilities sent by the executor, separate from command arguments. */
+  mcp?: { tools: readonly string[]; variables: Readonly<VariableState> };
   /** Tool arguments, or code-step inputs for kind code. */
   arguments: JsonObject;
   signal?: AbortSignal;
@@ -512,6 +514,8 @@ export interface AgentTool {
   name: string;
   description?: string;
   inputSchema: JsonObject;
+  /** Structured content schema supplied by a sandbox MCP tool, when available. */
+  outputSchema?: JsonObject;
   metadata?: JsonObject;
 }
 
@@ -523,6 +527,10 @@ export interface ToolExecutionContext {
   idempotencyKey?: string;
   /** Workspaces bound by the manifest and resolved for this run. */
   workspaces?: readonly ResolvedWorkspace[];
+  /** Where the request originated. Model calls default to model. */
+  exposure?: "model" | "sandbox";
+  /** Sandbox MCP tool names selected by this prompt step. */
+  sandboxMcpTools?: readonly string[];
   /** Opens (once) and returns the run sandbox session for this run. */
   runSandbox?: () => Promise<RunSandboxSession>;
   signal?: AbortSignal;
@@ -569,6 +577,8 @@ export interface ConnectionCredentialProvider {
 
 export interface ToolAdapter {
   listTools(): Promise<AgentTool[]>;
+  /** Discover tools for shell execution without registering them with the model. */
+  listSandboxTools?(): Promise<AgentTool[]>;
   /**
    * True only for names explicitly removed by host policy during the last
    * discovery. Prompt steps may omit these; other missing names remain errors.
@@ -592,6 +602,8 @@ export interface ToolAdapter {
    * with the same idempotency key.
    */
   replaySafe?(call: ToolCall): boolean | undefined;
+  /** Maximum batch size for an independent, retryable read. Absent means serial. */
+  readConcurrency?(call: ToolCall): number | undefined;
 }
 
 /**

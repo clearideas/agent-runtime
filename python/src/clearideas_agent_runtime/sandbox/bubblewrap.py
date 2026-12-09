@@ -29,6 +29,7 @@ from .._js.errors import Error
 from .._js.ops import to_string
 from ._process import collect, stream_process
 from .contracts import assert_sandbox_path, assert_sandbox_resource_limits
+from .mcp import MCP_DIRECTORY, McpCommandScope, McpDispatch, SandboxMcpRelay, validate_mcp_attachment
 
 JsonObject = dict[str, Any]
 
@@ -46,6 +47,7 @@ DEFAULT_BUBBLEWRAP_BINDS = [
     "/etc/ld.so.conf.d",
 ]
 SANDBOX_ROOT = "/workspace"
+_MCP_RELAY_DIRECTORY = "/tmp/agent-runtime-mcp"
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ENTRY_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -56,6 +58,8 @@ class _State:
     host_workspace: str
     spec: JsonObject
     limits_enforced: bool
+    mcp: McpCommandScope | None = None
+    relay_directory: str | None = None
 
 
 class BubblewrapSandboxProvider:
@@ -163,6 +167,7 @@ class BubblewrapSandboxProvider:
         assert_sandbox_resource_limits(spec["limits"])
         for attachment in spec.get("attachments") or []:
             assert_sandbox_path(attachment["target"])
+            validate_mcp_attachment(spec, attachment["target"], "Bubblewrap")
             if not os.path.isabs(attachment["source"]):
                 raise Error(f"Attachment source must be absolute: {attachment['source']}")
         await self.probe(signal)
@@ -172,10 +177,27 @@ class BubblewrapSandboxProvider:
         os.makedirs(self._state_directory, exist_ok=True)
         host_root = tempfile.mkdtemp(prefix="agent-runtime-bwrap-", dir=self._state_directory)
         host_workspace = os.path.join(host_root, "workspace")
-        os.mkdir(host_workspace, 0o700)
+        scope = None
+        relay_directory = None
+        try:
+            os.mkdir(host_workspace, 0o700)
+            if spec.get("mcpCatalog"):
+                relay_directory = os.path.join(host_root, "relay")
+                os.mkdir(relay_directory, 0o700)
+                socket_path = os.path.join(relay_directory, "mcp.sock")
+                scope = McpCommandScope(
+                    ["python3"],
+                    lambda: socket_path,
+                    directory=host_root,
+                    guest_socket=f"{_MCP_RELAY_DIRECTORY}/mcp.sock",
+                    local=True,
+                )
+        except BaseException:
+            shutil.rmtree(host_root)
+            raise
         handle_id = f"bwrap-{uuid.uuid4()}"
         enforced = self._prlimit_available is True
-        self._sandboxes[handle_id] = _State(host_root, host_workspace, spec, enforced)
+        self._sandboxes[handle_id] = _State(host_root, host_workspace, spec, enforced, scope, relay_directory)
         return {
             "id": handle_id,
             "provider": self.name,
@@ -231,6 +253,16 @@ class BubblewrapSandboxProvider:
         ]
         for attachment in state.spec.get("attachments") or []:
             args += ["--ro-bind", attachment["source"], assert_sandbox_path(attachment["target"])]
+        if state.mcp is not None:
+            assert state.relay_directory is not None
+            args += [
+                "--ro-bind",
+                str(state.mcp.directory),
+                MCP_DIRECTORY,
+                "--ro-bind",
+                state.relay_directory,
+                _MCP_RELAY_DIRECTORY,
+            ]
         args += ["--chdir", assert_sandbox_path(command.get("cwd") or state.spec["workingDirectory"])]
         environment = {
             "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -306,13 +338,23 @@ class BubblewrapSandboxProvider:
         with open(target, "rb") as stream:
             return stream.read()
 
+    async def open_mcp_relay(self, handle: JsonObject, request: McpDispatch, options: JsonObject) -> SandboxMcpRelay:
+        scope = self._state(handle).mcp
+        if scope is None:
+            raise Error("This Bubblewrap sandbox has no MCP catalog mount.")
+        return await scope.open(request, options)
+
     async def terminate(self, handle: JsonObject) -> None:
         state = self._sandboxes.pop(handle["id"], None)
         host_root = state.host_root if state is not None else (handle.get("providerData") or {}).get("hostRoot")
         if not isinstance(host_root, str) or not host_root:
             return
-        if host_root != self._state_directory and host_root.startswith(f"{self._state_directory}{os.sep}"):
-            shutil.rmtree(host_root, ignore_errors=True)
+        try:
+            if state is not None and state.mcp is not None:
+                await state.mcp.close()
+        finally:
+            if host_root != self._state_directory and host_root.startswith(f"{self._state_directory}{os.sep}"):
+                shutil.rmtree(host_root, ignore_errors=True)
 
     def _state(self, handle: JsonObject) -> _State:
         state = self._sandboxes.get(handle["id"])

@@ -102,6 +102,46 @@ def tool_context(**fields: Any) -> ToolExecutionContext:
     return ToolExecutionContext(run_id="run-1", step_id="answer", variables={}, **fields)
 
 
+@pytest.mark.parametrize("schema_pin", [False, True])
+async def test_sandbox_exposure_pins_output_schema_and_honors_the_host_read_allowlist(schema_pin) -> None:
+    source = {**SEARCH, "outputSchema": {"type": "object", "properties": {"count": {"type": "integer"}}}}
+    fake = FakeMcp([[source, DELETE]])
+    exposures = []
+    adapter = ConfiguredMcpToolAdapter(
+        config(
+            expose=["model", "sandbox"],
+            toolIntegrity={"digests": {"search": compute_mcp_tool_digest(source, schema_pin)}},
+        ),
+        [{"ref": "documents", "alias": "docs", "expose": ["sandbox"]}],
+        client_factory=fake.factory,
+        authorize_tool=lambda _, ctx: exposures.append(ctx.exposure),
+    )
+    assert await adapter.list_tools() == []
+    [tool] = await adapter.list_sandbox_tools()
+    assert tool["name"] == "docs__search"
+    assert tool.get("outputSchema") == (source["outputSchema"] if schema_pin else None)
+    call = {"id": "call-1", "name": "docs__search", "input": {"query": "test"}}
+    assert (await adapter.execute_tool(call, tool_context()))["error"]["code"] == "tool_not_allowed"
+    assert (await adapter.execute_tool(call, tool_context(exposure="sandbox")))["output"]["content"]
+    assert exposures == ["sandbox"]
+    source["outputSchema"] = {"type": "object", "properties": {"count": {"type": "string"}}}
+    if schema_pin:
+        with pytest.raises(McpToolIntegrityError, match="does not match"):
+            await adapter.list_sandbox_tools()
+    else:
+        assert "outputSchema" not in (await adapter.list_sandbox_tools())[0]
+
+
+async def test_sandbox_exposure_rejects_an_implicit_write_binding() -> None:
+    adapter = ConfiguredMcpToolAdapter(
+        config(expose=["sandbox"], mode="read_write"),
+        [{"ref": "documents", "expose": ["sandbox"]}],
+        client_factory=FakeMcp().factory,
+    )
+    with pytest.raises(Error, match="must use read mode for sandbox exposure"):
+        await adapter.list_sandbox_tools()
+
+
 async def test_namespaces_enforces_read_mode_resolves_bearer_and_routes() -> None:
     fake = FakeMcp()
     adapter = ConfiguredMcpToolAdapter(

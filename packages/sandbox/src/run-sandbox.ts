@@ -23,6 +23,7 @@ import type {
   RunSandboxProvider,
   RunSandboxSession,
   SandboxBudgetState,
+  ToolAdapter,
 } from "@clearideas/agent-runtime-core";
 import { isSafeWorkspacePath } from "@clearideas/agent-runtime-core";
 
@@ -33,6 +34,7 @@ import {
   type SandboxCommand,
   type SandboxHandle,
   type SandboxInputFile,
+  type SandboxMcpRelay,
   type SandboxProvider,
   type SandboxSpec,
 } from "./contracts.js";
@@ -107,6 +109,12 @@ export interface ProviderRunSandboxOptions extends RunSandboxHostHooks {
   profiles?: SandboxRuntimeProfile[];
   /** Environment variable names a code step may forward. */
   allowedEnvironment?: string[];
+  /** Host MCP adapter and call limits for one sandbox command. */
+  mcp?: {
+    tools: ToolAdapter;
+    maxCallsPerCommand?: number | undefined;
+    maxConcurrentCalls?: number | undefined;
+  };
   /** Disable provider-native read-only attachments. */
   attach?: "auto" | "never";
   now?: () => Date;
@@ -196,6 +204,34 @@ export class ProviderRunSandbox implements RunSandboxProvider {
   constructor(options: ProviderRunSandboxOptions) {
     if (!options.image.trim())
       throw new Error("Run sandbox requires an image.");
+    if (
+      options.mcp &&
+      (!options.provider.openMcpRelay || !options.mcp.tools.listSandboxTools)
+    ) {
+      throw new Error(
+        "Sandbox MCP requires a provider relay and an MCP tool adapter.",
+      );
+    }
+    const maxMcpCalls = options.mcp?.maxCallsPerCommand;
+    if (
+      maxMcpCalls !== undefined &&
+      (!Number.isInteger(maxMcpCalls) || maxMcpCalls < 1 || maxMcpCalls > 1024)
+    ) {
+      throw new Error(
+        "Sandbox MCP maxCallsPerCommand must be between 1 and 1024.",
+      );
+    }
+    const concurrentMcpCalls = options.mcp?.maxConcurrentCalls;
+    if (
+      concurrentMcpCalls !== undefined &&
+      (!Number.isInteger(concurrentMcpCalls) ||
+        concurrentMcpCalls < 1 ||
+        concurrentMcpCalls > 16)
+    ) {
+      throw new Error(
+        "Sandbox MCP maxConcurrentCalls must be between 1 and 16.",
+      );
+    }
     this.#options = options;
     this.#policy = resolveRunSandboxPolicy({
       ...(options.commands ? { commands: options.commands } : {}),
@@ -301,6 +337,7 @@ export class ProviderRunSandbox implements RunSandboxProvider {
       profiles: this.#profiles,
       allowedEnvironment: new Set(this.#options.allowedEnvironment ?? []),
       hooks: this.#options,
+      mcp: this.#options.mcp,
       request,
       mounts,
       image: spec.image,
@@ -376,6 +413,7 @@ export class ProviderRunSandbox implements RunSandboxProvider {
       image: this.#options.image,
       workingDirectory: "/workspace",
       network: "none",
+      ...(this.#options.mcp ? { mcpCatalog: true } : {}),
       limits: {
         // A lifetime hint for providers, within the 24-hour resource ceiling.
         timeoutMs: Math.min(
@@ -408,6 +446,7 @@ interface SessionInput {
   profiles: Map<string, SandboxRuntimeProfile>;
   allowedEnvironment: Set<string>;
   hooks: RunSandboxHostHooks;
+  mcp: ProviderRunSandboxOptions["mcp"];
   request: RunSandboxOpenRequest;
   mounts: MountState[];
   image: string;
@@ -827,7 +866,20 @@ class ProviderRunSandboxSession implements RunSandboxSession {
     let exitCode = -1;
     let timedOut = false;
     let exitSignal: string | undefined;
+    let relay: SandboxMcpRelay | undefined;
+    const mcpCalls: NonNullable<SandboxCommandRecord["mcpCalls"]> = [];
     try {
+      if (request.mcp?.tools.length) {
+        const deadline = AbortSignal.timeout(admitted.timeoutMs);
+        relay = await this.#openMcpRelay(
+          request,
+          commandId,
+          mcpCalls,
+          signal ? AbortSignal.any([deadline, signal]) : deadline,
+        );
+        environment.AGENT_MCP_SOCKET = relay.socket;
+        if (relay.token) environment.AGENT_MCP_SCOPE_TOKEN = relay.token;
+      }
       for await (const event of provider.execute(
         handle,
         command,
@@ -861,6 +913,8 @@ class ProviderRunSandboxSession implements RunSandboxSession {
         error instanceof Error ? error.message : String(error),
         policy.limits.maxStderrBytes,
       );
+    } finally {
+      await relay?.close();
     }
     const completedAt = now();
     const durationMs = Math.max(0, completedAt.getTime() - startedAt.getTime());
@@ -911,6 +965,7 @@ class ProviderRunSandboxSession implements RunSandboxSession {
         ? { artifacts: artifacts.map((artifact) => artifact.id) }
         : {}),
       ignoredPaths,
+      ...(mcpCalls.length > 0 ? { mcpCalls: structuredClone(mcpCalls) } : {}),
       budget: {
         commandsUsed: this.#commandsUsed,
         commandsLimit: policy.limits.maxCommandsPerRun,
@@ -975,6 +1030,161 @@ class ProviderRunSandboxSession implements RunSandboxSession {
       ...(artifacts.length > 0 ? { artifacts } : {}),
       ...(notPersisted.length > 0 ? { notPersisted } : {}),
     };
+  }
+
+  async #openMcpRelay(
+    request: RunSandboxCommandRequest,
+    commandId: string,
+    mcpCalls: NonNullable<SandboxCommandRecord["mcpCalls"]>,
+    signal: AbortSignal,
+  ): Promise<SandboxMcpRelay> {
+    const { mcp, provider, handle, request: run } = this.#input;
+    if (
+      !mcp?.tools.listSandboxTools ||
+      !provider.openMcpRelay ||
+      !request.mcp
+    ) {
+      throw new Error("Sandbox MCP is unavailable in this run sandbox.");
+    }
+
+    const scope = request.mcp;
+    const wanted = new Set(scope.tools);
+    const catalog = new Map(
+      (await mcp.tools.listSandboxTools())
+        .filter((tool) => wanted.has(tool.name))
+        .map((tool) => [tool.name, tool]),
+    );
+    const scopedTools = [...catalog.values()].map(({ name, metadata }) => ({
+      name,
+      alias:
+        typeof metadata?.connectionAlias === "string"
+          ? metadata.connectionAlias
+          : "mcp",
+      sourceTool:
+        typeof metadata?.sourceTool === "string" ? metadata.sourceTool : name,
+    }));
+    const bySource = new Map(
+      scopedTools.map(({ alias, sourceTool, name }) => [
+        JSON.stringify([alias, sourceTool]),
+        name,
+      ]),
+    );
+    signal.throwIfAborted();
+    for (const name of wanted) {
+      if (!catalog.has(name))
+        throw new Error(`Sandbox MCP tool "${name}" is not available.`);
+    }
+    const limit = mcp.maxCallsPerCommand ?? 64;
+    let calls = 0;
+    const failure = (code: string, message: string): JsonObject => ({
+      error: { code, message },
+    });
+
+    return provider.openMcpRelay(
+      handle,
+      async (input, callSignal) => {
+        if (input.op === "list") {
+          return {
+            output: scopedTools.map(({ alias, sourceTool }) => ({
+              connection: alias,
+              tool: sourceTool,
+            })),
+          };
+        }
+        const name =
+          typeof input.connection === "string" && typeof input.tool === "string"
+            ? bySource.get(JSON.stringify([input.connection, input.tool]))
+            : input.name;
+        const tool = typeof name === "string" ? catalog.get(name) : undefined;
+        if (!tool)
+          return failure(
+            "tool_not_allowed",
+            "Tool is outside this step's sandbox MCP scope.",
+          );
+        if (input.op === "describe") {
+          const { name, description, inputSchema, outputSchema } = tool;
+          return {
+            output: {
+              name,
+              ...(description ? { description } : {}),
+              inputSchema,
+              ...(outputSchema ? { outputSchema } : {}),
+            },
+          };
+        }
+        if (input.op !== "call" || !isJsonObject(input.arguments)) {
+          return failure(
+            "invalid_request",
+            "Expected an MCP call with JSON object arguments.",
+          );
+        }
+
+        const toolArguments = input.arguments;
+        if (calls >= limit)
+          return failure(
+            "tool_call_limit_reached",
+            `This sandbox command has reached its ${limit}-call MCP limit.`,
+          );
+        calls += 1;
+        const toolCallId = `${commandId}-mcp-${calls}`;
+        const evidence = { commandId, toolCallId, toolName: tool.name };
+        const invocation: (typeof mcpCalls)[number] = {
+          id: toolCallId,
+          tool: tool.name,
+          status: "started",
+        };
+        mcpCalls.push(invocation);
+        await run.emit(
+          "sandbox.mcp.started",
+          { ...evidence, arguments: toolArguments },
+          request.stepId,
+        );
+        let response: JsonObject;
+        let errorCode: string | undefined;
+        try {
+          callSignal.throwIfAborted();
+          const result = await mcp.tools.executeTool(
+            { id: toolCallId, name: tool.name, input: toolArguments },
+            {
+              runId: run.runId,
+              stepId: request.stepId,
+              variables: scope.variables,
+              workspaces: run.workspaces,
+              exposure: "sandbox",
+              idempotencyKey: `${run.runId}/${toolCallId}`,
+              signal: callSignal,
+            },
+          );
+          errorCode = result.error?.code;
+          response = result.error
+            ? failure(result.error.code, result.error.message)
+            : { output: result.output ?? null };
+        } catch (error) {
+          errorCode = callSignal.aborted ? "tool_cancelled" : "mcp_tool_failed";
+          response = failure(
+            errorCode,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        invocation.status = errorCode ? "failed" : "completed";
+        if (errorCode) invocation.errorCode = errorCode;
+        await run.emit(
+          "sandbox.mcp.completed",
+          {
+            ...evidence,
+            failed: errorCode !== undefined,
+            ...(errorCode ? { errorCode } : {}),
+          },
+          request.stepId,
+        );
+        return response;
+      },
+      {
+        signal,
+        maxConcurrentCalls: Math.min(mcp.maxConcurrentCalls ?? 1, limit),
+        tools: scopedTools,
+      },
+    );
   }
 
   #helperCommand(): readonly string[] {

@@ -23,6 +23,10 @@ helper (`assets/agent-fs.py`, replaceable by a host-supplied program with the
 same protocol), syncs read-write mounts back to their stores after each
 command, and runs code steps that declare `workspaces`.
 
+Docker and Bubblewrap support sandbox MCP for opted-in connections. The host
+relays approved read calls from a read-only executable catalog and grants
+access for each command. The providers reuse a single transport per run sandbox.
+
 `@clearideas/agent-runtime-sandbox/testing` exports `HostProcessTestProvider`,
 a **test-only** provider with no isolation that runs commands as host
 processes so the run sandbox can be exercised where neither bubblewrap nor

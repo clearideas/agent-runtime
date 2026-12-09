@@ -28,7 +28,7 @@ import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeGuard
 
 from ..._js import json as js_json
 from ..._js import ops as js_ops
@@ -195,11 +195,15 @@ def resolve_prompt_policies(policies: JsonObject | None) -> JsonObject:
     }
 
 
+_SANDBOX_MCP_GUIDANCE = "Sandbox MCP tools are executable under `/workspace/mcp/CONNECTION/tools/` and accept JSON via `--args` or `--stdin`. For an unfamiliar tool, run `/workspace/mcp/CONNECTION/tools/TOOL --help` before writing the call or code that reads its result. Help shows the `inputSchema` and any declared `outputSchema`. In Python, use `import sys; sys.path.insert(0, '/workspace/mcp'); import mcp_client`. `mcp_client.list_tools()` returns dictionaries with `connection` and `tool` keys. For each relevant entry, `mcp_client.describe(**entry)` shows the same schemas as `--help`. You can inspect several tools in one shell command. `result = mcp_client.call(connection, tool, arguments)` returns the full MCP result. Use `result['structuredContent']` for data described by `outputSchema`. When a tool omits the schema, inspect the shape of one result before processing a batch. Unstructured results use `result['content']`. Use the in-process client for repeated reads. Independent calls can use Python threads."
+
+
 @dataclass
 class PendingModelResult:
     result: JsonObject
     next_tool_index: int
     tool_idempotency_keys: list[str]
+    started_tool_index: int | None = None
 
 
 @dataclass
@@ -208,7 +212,7 @@ class _Restored:
     pending: PendingModelResult | None = None
 
 
-def _is_safe_integer(value: Any) -> bool:
+def _is_safe_integer(value: Any) -> TypeGuard[int | float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     if isinstance(value, float) and (not math.isfinite(value) or not value.is_integer()):
@@ -251,7 +255,9 @@ def _parse_prompt_continuation(context: StepExecutionContext) -> _Restored | Non
     result["toolCalls"] = copy.deepcopy(tool_calls)
     if isinstance(value.get("finishReason"), str):
         result["finishReason"] = value["finishReason"]
-    return _Restored(tool_call_count, PendingModelResult(result, int(next_index), list(keys)))  # pyright: ignore[reportArgumentType]
+    started = value.get("startedToolIndex")
+    started_index = int(started) if _is_safe_integer(started) and started == next_index else None
+    return _Restored(tool_call_count, PendingModelResult(result, int(next_index), list(keys), started_index))
 
 
 def _invalid_call_error(call: JsonObject) -> str | None:
@@ -340,6 +346,7 @@ class PromptExecution:
         self._tools: list[JsonObject] = []
         self._allowed_tools: dict[str, None] = {}
         self._unavailable_tools: list[JsonObject] = []
+        self._sandbox_mcp_tools: list[str] = []
         self._opening: OpeningPrompt
         self._task = ""
         self._initial_messages: list[JsonObject] = []
@@ -525,6 +532,9 @@ class PromptExecution:
         if not context.tools:
             raise Error(f"Prompt step {self._step['id']} names tools but no ToolAdapter is configured")
         available = await context.tools.list_tools()
+        discover = getattr(context.tools, "list_sandbox_tools", None)
+        sandbox_names = {tool["name"] for tool in await discover()} if discover is not None else set()
+        self._sandbox_mcp_tools = list(dict.fromkeys(name for name in names if name in sandbox_names))
         by_name = {tool["name"]: tool for tool in available}
         selected: list[JsonObject] = []
         is_excluded = getattr(context.tools, "is_tool_excluded", None)
@@ -534,13 +544,21 @@ class PromptExecution:
             if tool is not None:
                 selected.append(tool)
                 continue
-            if is_excluded is not None and is_excluded(name) is True:
+            if name in sandbox_names or (is_excluded is not None and is_excluded(name) is True):
                 continue
             reason = unavailable_reason(name) if unavailable_reason is not None else None
             if reason is not None:
                 self._unavailable_tools.append({"name": name, "reason": reason})
                 continue
             raise Error(f"Tool {name} is not available")
+        if self._sandbox_mcp_tools and not any(
+            (tool.get("metadata") or {}).get("kind") in ("shell", "command") for tool in selected
+        ):
+            if any(name not in by_name for name in self._sandbox_mcp_tools):
+                raise Error(
+                    f"Prompt step {self._step['id']} must select a sandbox shell or command tool to use sandbox MCP."
+                )
+            self._sandbox_mcp_tools = []
         return selected
 
     async def _describe(self, model: str) -> JsonObject | None:
@@ -591,6 +609,9 @@ class PromptExecution:
 
     async def _render_initial(self) -> None:
         rendered = self._opening.render()
+        if self._sandbox_mcp_tools:
+            at = next((index for index, message in enumerate(rendered) if message["role"] != "system"), len(rendered))
+            rendered.insert(at, {"role": "system", "content": [{"type": "text", "text": _SANDBOX_MCP_GUIDANCE}]})
         if self._unavailable_tools:
             listed = "; ".join(f"{tool['name']} ({tool['reason']})" for tool in self._unavailable_tools)
             notice = {
@@ -1925,6 +1946,65 @@ class PromptExecution:
             }
         return None
 
+    def _read_batch(self, calls: list[JsonObject], start: int) -> list[JsonObject]:
+        tools = self._context.tools
+        read_limit = getattr(tools, "read_concurrency", None)
+        if read_limit is None:
+            return []
+        replay_safe = getattr(tools, "replay_safe", None)
+        limit = min(16, self._max_tool_calls - self._tool_call_count)
+        batch = []
+        for index in range(start, min(len(calls), start + int(limit))):
+            call = calls[index]
+            if call.get("providerExecuted") or self._rejection(call) or (replay_safe and replay_safe(call) is False):
+                break
+            concurrency = read_limit(call)
+            if not _is_safe_integer(concurrency) or concurrency < 2:
+                break
+            limit = min(limit, concurrency)
+            if len(batch) >= limit:
+                break
+            batch.append(call)
+        return batch
+
+    async def _invoke_tool(self, call: JsonObject, key: str) -> JsonObject:
+        context = self._context
+        assert context.tools is not None
+        return await context.tools.execute_tool(
+            call,
+            ToolExecutionContext(
+                run_id=context.run_id,
+                step_id=self._step["id"],
+                variables=context.variables,
+                idempotency_key=key,
+                workspaces=context.workspaces,
+                run_sandbox=context.run_sandbox,
+                signal=context.signal,
+                sandbox_mcp_tools=self._sandbox_mcp_tools or None,
+            ),
+        )
+
+    async def _record_tool_result(
+        self, pending: PendingModelResult, index: int, call: JsonObject, result: JsonObject
+    ) -> None:
+        self._tool_call_count += 1
+        item = self._tool_transcript(result)
+        self._transcript.append(item)
+        self._dirty = True
+        pending.started_tool_index = None
+        pending.next_tool_index = index + 1
+        self._pending_reductions.append(item["id"])
+        await self._checkpoint_pending(pending)
+        completed: JsonObject = {
+            "toolCallId": call["id"],
+            "toolName": call["name"],
+            "failed": result.get("error") is not None,
+        }
+        if result.get("error"):
+            completed["errorCode"] = result["error"]["code"]
+        await self._context.emit("model.tool.completed", completed)
+        await self._finish_tool_reductions()
+
     async def _execute_tool_calls(self, pending: PendingModelResult) -> None:
         context = self._context
         calls = pending.result.get("toolCalls") or []
@@ -1941,7 +2021,30 @@ class PromptExecution:
                 "the prompt step"
             )
 
-        for tool_index in range(pending.next_tool_index, len(calls)):
+        replay_safe = getattr(context.tools, "replay_safe", None)
+
+        async def start_read(call: JsonObject, index: int) -> JsonObject:
+            event = {"toolCallId": call["id"], "toolName": call["name"]}
+            await context.emit("model.tool.requested", event)
+            await context.emit("model.tool.started", event)
+            if context.signal is not None:
+                context.signal.throw_if_aborted()
+            return await self._invoke_tool(call, pending.tool_idempotency_keys[index])
+
+        while pending.next_tool_index < len(calls):
+            tool_index = pending.next_tool_index
+            batch = self._read_batch(calls, tool_index) if pending.started_tool_index is None else []
+            if len(batch) > 1:
+                outcomes = await asyncio.gather(
+                    *(start_read(call, tool_index + offset) for offset, call in enumerate(batch)),
+                    return_exceptions=True,
+                )
+                # Only an ordered, committed prefix survives interruption. Reads keep their original keys.
+                for offset, outcome in enumerate(outcomes):
+                    if isinstance(outcome, BaseException):
+                        raise outcome
+                    await self._record_tool_result(pending, tool_index + offset, batch[offset], outcome)
+                continue
             call = calls[tool_index]
             # Provider-executed tools already have their results in the response.
             if not call.get("providerExecuted"):
@@ -1965,36 +2068,42 @@ class PromptExecution:
                             "errorCode": rejection["code"],
                         },
                     )
+                elif (
+                    pending.started_tool_index == tool_index
+                    and not _has_tool_result_for(self._transcript, call["id"])
+                    and replay_safe is not None
+                    and replay_safe(call) is False
+                ):
+                    self._tool_call_count += 1
+                    event = {"toolCallId": call["id"], "toolName": call["name"]}
+                    self._transcript.append(
+                        self._tool_transcript(
+                            {
+                                "callId": call["id"],
+                                "name": call["name"],
+                                "error": {
+                                    "code": "tool_call_interrupted",
+                                    "message": f"The previous attempt stopped while {call['name']} was running, so it may have been fully applied, partly applied, or not applied. Check the current state before running it again.",
+                                    "retryable": False,
+                                },
+                            }
+                        )
+                    )
+                    self._dirty = True
+                    pending.started_tool_index = None
+                    pending.next_tool_index = tool_index + 1
+                    await self._checkpoint_pending(pending)
+                    await context.emit("diagnostic", {"code": "TOOL_CALL_IN_DOUBT", **event})
+                    await context.emit(
+                        "model.tool.completed", {**event, "failed": True, "errorCode": "tool_call_interrupted"}
+                    )
                 else:
                     await context.emit("model.tool.started", {"toolCallId": call["id"], "toolName": call["name"]})
-                    tool_result = await context.tools.execute_tool(
-                        call,
-                        ToolExecutionContext(
-                            run_id=context.run_id,
-                            step_id=self._step["id"],
-                            variables=context.variables,
-                            idempotency_key=pending.tool_idempotency_keys[tool_index],
-                            workspaces=context.workspaces,
-                            run_sandbox=context.run_sandbox,
-                            signal=context.signal,
-                        ),
-                    )
-                    self._tool_call_count += 1
-                    item = self._tool_transcript(tool_result)
-                    self._transcript.append(item)
-                    self._dirty = True
-                    pending.next_tool_index = tool_index + 1
-                    self._pending_reductions.append(item["id"])
-                    await self._checkpoint_pending(pending)
-                    completed: JsonObject = {
-                        "toolCallId": call["id"],
-                        "toolName": call["name"],
-                        "failed": tool_result.get("error") is not None,
-                    }
-                    if tool_result.get("error"):
-                        completed["errorCode"] = tool_result["error"]["code"]
-                    await context.emit("model.tool.completed", completed)
-                    await self._finish_tool_reductions()
+                    if replay_safe is not None and replay_safe(call) is False:
+                        pending.started_tool_index = tool_index
+                        await self._checkpoint_pending(pending)
+                    result = await self._invoke_tool(call, pending.tool_idempotency_keys[tool_index])
+                    await self._record_tool_result(pending, tool_index, call, result)
                     continue
             pending.next_tool_index = tool_index + 1
             await self._checkpoint_pending(pending)
@@ -2079,6 +2188,8 @@ class PromptExecution:
             continuation["toolCalls"] = js_json.to_json_value(pending.result.get("toolCalls") or [])
             continuation["toolIdempotencyKeys"] = pending.tool_idempotency_keys
             continuation["nextToolIndex"] = pending.next_tool_index
+            if pending.started_tool_index is not None:
+                continuation["startedToolIndex"] = pending.started_tool_index
         continuation["pendingReductions"] = list(self._pending_reductions)
         continuation["summarizerCallsUsed"] = self._summarizer_calls_used
         continuation["summaryJournals"] = js_json.to_json_value(

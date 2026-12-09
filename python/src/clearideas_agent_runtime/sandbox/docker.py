@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -15,6 +16,7 @@ from .._js.errors import Error
 from .._js.ops import to_string
 from ._process import collect, stream_process
 from .contracts import assert_sandbox_path, assert_sandbox_resource_limits
+from .mcp import MCP_DIRECTORY, McpCommandScope, McpDispatch, SandboxMcpRelay, validate_mcp_attachment
 
 JsonObject = dict[str, Any]
 _LABEL_KEY = re.compile(r"[a-z0-9][a-z0-9._-]*")
@@ -36,6 +38,7 @@ class DockerSandboxProvider:
         self._binary = binary or "docker"
         self._allowed_images = set(allowed_images)
         self._now = now or js_time.now
+        self._mcp: dict[str, McpCommandScope] = {}
 
     async def validate(self, spec: JsonObject, signal: AbortSignal | None = None) -> None:
         if spec["image"] not in self._allowed_images:
@@ -46,6 +49,7 @@ class DockerSandboxProvider:
         assert_sandbox_resource_limits(spec["limits"])
         for attachment in spec.get("attachments") or []:
             assert_sandbox_path(attachment["target"])
+            validate_mcp_attachment(spec, attachment["target"], "Docker")
             if not attachment["source"].startswith("/") or ":" in attachment["source"]:
                 raise Error(f"Docker attachment source must be an absolute path without colons: {attachment['source']}")
         for key, value in js_json.js_entries(spec.get("metadata") or {}):
@@ -92,20 +96,32 @@ class DockerSandboxProvider:
             args += ["--volume", f"{attachment['source']}:{attachment['target']}:ro"]
         for key, value in js_json.js_entries(spec.get("metadata") or {}):
             args += ["--label", f"{key}={to_string(value)}"]
+        scope = None
+        if spec.get("mcpCatalog"):
+            scope = McpCommandScope(
+                [self._binary, "exec", "-i", name, "python3"],
+                lambda: f"/tmp/agent-runtime-mcp-{uuid.uuid4()}.sock",
+            )
+            args += ["--mount", f"type=bind,src={scope.directory},dst={MCP_DIRECTORY},readonly"]
         args += [spec["image"], "sleep", "infinity"]
-        stdout, stderr, code = await self._collect(args, None, signal)
-        if code != 0:
-            raise Error(f"docker create failed: {stderr.decode('utf-8', 'replace').strip()}")
-        container_id = stdout.decode("utf-8", "replace").strip()
-        if not _CONTAINER_ID.fullmatch(container_id):
-            raise Error("docker create returned an invalid container ID.")
-        _, stderr, code = await self._collect(["start", container_id], None, signal)
-        if code != 0:
-            try:
-                await self._collect(["rm", "-f", container_id])
-            except Exception:
-                pass
-            raise Error(f"docker start failed: {stderr.decode('utf-8', 'replace').strip()}")
+        try:
+            stdout, stderr, code = await self._collect(args, None, signal)
+            if code != 0:
+                raise Error(f"docker create failed: {stderr.decode('utf-8', 'replace').strip()}")
+            container_id = stdout.decode("utf-8", "replace").strip()
+            if not _CONTAINER_ID.fullmatch(container_id):
+                raise Error("docker create returned an invalid container ID.")
+            _, stderr, code = await self._collect(["start", container_id], None, signal)
+            if code != 0:
+                raise Error(f"docker start failed: {stderr.decode('utf-8', 'replace').strip()}")
+            if scope is not None:
+                self._mcp[container_id] = scope
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await self._collect(["rm", "-f", name])
+            if scope is not None:
+                await scope.close()
+            raise
         return {
             "id": name,
             "provider": self.name,
@@ -166,11 +182,23 @@ class DockerSandboxProvider:
             raise Error(f"docker read failed: {stderr.decode('utf-8', 'replace').strip()}")
         return stdout
 
+    async def open_mcp_relay(self, handle: JsonObject, request: McpDispatch, options: JsonObject) -> SandboxMcpRelay:
+        scope = self._mcp.get(self._container_id(handle))
+        if scope is None:
+            raise Error("This Docker sandbox has no MCP catalog mount.")
+        return await scope.open(request, options)
+
     async def terminate(self, handle: JsonObject) -> None:
-        _, stderr, code = await self._collect(["rm", "-f", self._container_id(handle)])
-        text = stderr.decode("utf-8", "replace")
-        if code != 0 and "No such container" not in text:
-            raise Error(f"docker cleanup failed: {text.strip()}")
+        container_id = self._container_id(handle)
+        scope = self._mcp.pop(container_id, None)
+        try:
+            if scope is not None:
+                await scope.close()
+        finally:
+            _, stderr, code = await self._collect(["rm", "-f", container_id])
+            text = stderr.decode("utf-8", "replace")
+            if code != 0 and "No such container" not in text:
+                raise Error(f"docker cleanup failed: {text.strip()}")
 
     def _container_id(self, handle: JsonObject) -> str:
         container_id = (handle.get("providerData") or {}).get("containerId")

@@ -102,6 +102,10 @@ class WorkspaceToolAdapter:
         self._resolved = resolved
         return tools
 
+    def replay_safe(self, call: JsonObject) -> bool | None:
+        tool = self._resolved.get(call["name"])
+        return tool["kind"] == "builtin" if tool is not None else None
+
     async def execute_tool(self, call: JsonObject, context: Any) -> JsonObject:
         if not self._resolved:
             await self.list_tools()
@@ -170,6 +174,8 @@ class WorkspaceToolAdapter:
                 "arguments": call["input"] if call.get("input") is not None else {},
             }
         )
+        if tool["kind"] in ("shell", "command") and getattr(context, "sandbox_mcp_tools", None):
+            request["mcp"] = {"tools": context.sandbox_mcp_tools, "variables": context.variables}
         if getattr(context, "signal", None) is not None:
             request["signal"] = context.signal
         try:

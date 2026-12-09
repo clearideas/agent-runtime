@@ -10,7 +10,7 @@ from .._js.errors import Error
 from ..core.ports import DecisionAdapter
 from ..sandbox.policy import BUILTIN_READ_TOOLS, BUILTIN_WORKSPACE_TOOLS, SHELL_TOOL_NAME
 from .composite_tools import CompositeToolAdapter
-from .mcp_tools import create_configured_tool_adapter
+from .mcp_tools import create_configured_tool_adapter, effective_mcp_exposure
 from .messages import create_configured_messages_options
 from .providers import (
     ModelAuthorizationPolicy,
@@ -87,6 +87,8 @@ def validate_runtime_configuration(manifest: JsonObject, config: JsonObject) -> 
         connection = connections.get(binding["ref"])
         if connection is None and binding.get("required") is not False:
             raise Error(f'Unknown connection "{binding["ref"]}".')
+        if connection is not None:
+            effective_mcp_exposure(connection, binding)
         if connection is not None and connection.get("mode") == "read" and binding.get("mode") == "read_write":
             raise Error(f'Connection "{binding["ref"]}" is read-only and cannot be elevated by an agent.')
     host_tools = _host_workspace_tool_names(config)
@@ -120,10 +122,22 @@ def compose_runtime(
     if options.model:
         validate_runtime_configuration(manifest, config)
     model = create_configured_model_adapter(manifest, config, context, options.model_policy) if options.model else None
+    connections = config.get("connections") or {}
+    uses_sandbox_mcp = any(
+        "sandbox" in effective_mcp_exposure(connections[binding["ref"]], binding)
+        for binding in manifest.get("connections") or []
+        if binding["ref"] in connections
+    )
     connection_tools = (
         create_configured_tool_adapter(manifest, config, context, **options.tool_options) if options.tools else None
     )
     workspace_options = options.workspace_options
+    if uses_sandbox_mcp and (
+        not options.workspaces or connection_tools is None or workspace_options.run_sandbox or not config.get("sandbox")
+    ):
+        raise Error(
+            "Sandbox MCP exposure requires configured tools and a runtime-configured sandbox with an MCP relay."
+        )
     workspaces = None
     run_sandbox = None
     if options.workspaces:
@@ -139,6 +153,7 @@ def compose_runtime(
             sandbox_provider=workspace_options.sandbox_provider,
             authorize_sandbox=workspace_options.authorize_sandbox,
             authorize_command=workspace_options.authorize_command,
+            mcp_tools=connection_tools if uses_sandbox_mcp else None,
         )
         if (
             workspaces is not None

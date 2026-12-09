@@ -17,9 +17,10 @@ from typing import Any
 
 from .._js import json as js_json
 from .._js import strings as js_strings
+from .._js.abort import race_abort
 from .._js.errors import Error, error_message, error_name
 from .._js.url import URL
-from .mcp_integrity import McpToolIntegrityError, compute_mcp_tool_digest
+from .mcp_integrity import MCP_TOOL_SCHEMA_DIGEST_PREFIX, McpToolIntegrityError, compute_mcp_tool_digest
 from .values import ValueResolutionContext, resolve_environment_reference, resolve_headers, resolve_value_source
 
 JsonObject = dict[str, Any]
@@ -53,7 +54,7 @@ def _json_value(value: Any) -> Any:
     return js_json.to_json_value(value)
 
 
-def tool_metadata(tool: JsonObject) -> JsonObject:
+def tool_metadata(tool: JsonObject, include_output_schema: bool = False) -> JsonObject:
     """The subset of a ``tools/list`` entry exposed to a model (and digested)."""
     metadata: JsonObject = {"name": tool["name"]}
     for field in ("title", "description"):
@@ -61,6 +62,8 @@ def tool_metadata(tool: JsonObject) -> JsonObject:
             metadata[field] = tool[field]
     if tool.get("inputSchema") is not None:
         metadata["inputSchema"] = _json_value(tool["inputSchema"])
+    if include_output_schema and tool.get("outputSchema") is not None:
+        metadata["outputSchema"] = _json_value(tool["outputSchema"])
     if tool.get("annotations") is not None:
         metadata["annotations"] = _json_value(tool["annotations"])
     return metadata
@@ -91,9 +94,24 @@ def _effective_mode(connection: JsonObject, binding: JsonObject) -> str:
     return binding.get("mode") or connection["mode"]
 
 
+def effective_mcp_exposure(connection: JsonObject, binding: JsonObject) -> list[str]:
+    allowed = connection.get("expose", ["model"])
+    requested = binding.get("expose", ["model"])
+    for exposure in requested:
+        if exposure not in allowed:
+            raise Error(f'Connection "{binding["ref"]}" does not allow {exposure} exposure.')
+    if "sandbox" in requested and _effective_mode(connection, binding) != "read":
+        raise Error(f'Connection "{binding["ref"]}" must use read mode for sandbox exposure.')
+    return requested
+
+
+def _can_expose_output_schema(pin: str | None) -> bool:
+    return pin is None or pin.startswith(MCP_TOOL_SCHEMA_DIGEST_PREFIX)
+
+
 def _allowed_tool_names(connection: JsonObject, binding: JsonObject, mode: str) -> list[str]:
     configured = list(dict.fromkeys(connection["tools"]))
-    if binding.get("tools"):
+    if "tools" in binding:
         allowed = [name for name in dict.fromkeys(binding["tools"]) if name in configured]
     else:
         allowed = configured
@@ -265,22 +283,31 @@ class ConfiguredMcpToolAdapter:
         self._verify_tool_metadata = verify_tool_metadata
         self._authorize_tool = authorize_tool
         self._oauth_providers: dict[str, Any] = {}
-        self._resolved: dict[str, JsonObject] = {}
-        self._excluded: set[str] = set()
-        self._unavailable: dict[str, str] = {}
+        self._resolved: dict[str, dict[str, JsonObject]] = {"model": {}, "sandbox": {}}
+        self._excluded: dict[str, set[str]] = {"model": set(), "sandbox": set()}
+        self._unavailable: dict[str, dict[str, str]] = {"model": {}, "sandbox": {}}
 
     async def list_tools(self) -> list[JsonObject]:
+        return await self._list_tools("model")
+
+    async def list_sandbox_tools(self) -> list[JsonObject]:
+        return await self._list_tools("sandbox")
+
+    async def _list_tools(self, exposure: str) -> list[JsonObject]:
         tools: list[JsonObject] = []
         resolved: dict[str, JsonObject] = {}
         excluded: set[str] = set()
         unavailable: dict[str, str] = {}
         connections = self._config.get("connections") or {}
         for binding in self._bindings:
+            if exposure not in binding.get("expose", ["model"]):
+                continue
             connection = connections.get(binding["ref"])
             if connection is None:
                 if binding.get("required") is not False:
                     raise Error(f'Unknown connection "{binding["ref"]}".')
                 continue
+            effective_mcp_exposure(connection, binding)
             alias = binding.get("alias") or binding["ref"]
             try:
                 if self._authorize_connection is not None:
@@ -304,11 +331,17 @@ class ConfiguredMcpToolAdapter:
                         continue
                     if name in resolved:
                         raise Error(f"Connection tool name collision: {name}. Use a distinct connection alias.")
+                    annotations = tool.get("annotations") or {}
                     resolved[name] = {
                         "toolName": tool["name"],
                         "connectionName": binding["ref"],
                         "connection": connection,
                         "binding": binding,
+                        "readConcurrency": connection.get("maxConcurrentReads", 1)
+                        if tool["name"] in connection.get("readTools", [])
+                        and annotations.get("readOnlyHint") is not False
+                        and annotations.get("destructiveHint") is not True
+                        else 1,
                     }
                     entry: JsonObject = {"name": name}
                     if tool.get("description") or tool.get("title"):
@@ -316,7 +349,13 @@ class ConfiguredMcpToolAdapter:
                             tool["description"] if tool.get("description") is not None else tool.get("title")
                         )
                     entry["inputSchema"] = _input_schema(tool.get("inputSchema"))
-                    annotations = tool.get("annotations") or {}
+                    pin = (connection.get("toolIntegrity") or {}).get("digests", {}).get(tool["name"])
+                    if (
+                        exposure == "sandbox"
+                        and tool.get("outputSchema") is not None
+                        and _can_expose_output_schema(pin)
+                    ):
+                        entry["outputSchema"] = _json_value(tool["outputSchema"])
                     entry["metadata"] = {
                         "connection": binding["ref"],
                         "connectionAlias": alias,
@@ -338,16 +377,23 @@ class ConfiguredMcpToolAdapter:
                     names = _allowed_tool_names(connection, binding, _effective_mode(connection, binding))
                 for tool_name in names:
                     unavailable[runtime_tool_name(alias, tool_name)] = reason
-        self._resolved = resolved
-        self._excluded = excluded
-        self._unavailable = unavailable
+        self._resolved[exposure] = resolved
+        self._excluded[exposure] = excluded
+        self._unavailable[exposure] = unavailable
         return tools
 
     def is_tool_excluded(self, name: str) -> bool:
-        return name not in self._resolved and name in self._excluded
+        return not any(name in entries for entries in self._resolved.values()) and any(
+            name in excluded for excluded in self._excluded.values()
+        )
 
     def unavailable_tool_reason(self, name: str) -> str | None:
-        return None if name in self._resolved else self._unavailable.get(name)
+        if name in self._resolved["model"]:
+            return None
+        return self._unavailable["model"].get(name) or self._unavailable["sandbox"].get(name)
+
+    def read_concurrency(self, call: JsonObject) -> int | None:
+        return self._resolved["model"].get(call["name"], {}).get("readConcurrency")
 
     async def discover_tools(self, connection_ref: str) -> list[JsonObject]:
         """Every tool a connection offers, with digests and allowlist/integrity status (host review)."""
@@ -367,12 +413,17 @@ class ConfiguredMcpToolAdapter:
         for tool in discovered:
             if not tool.get("name"):
                 continue
-            metadata = tool_metadata(tool)
-            digest = compute_mcp_tool_digest(metadata)
+            metadata = tool_metadata(tool, True)
+            digest = compute_mcp_tool_digest(metadata, "outputSchema" in metadata)
             entry = {**metadata, "digest": digest, "allowed": tool["name"] in allowed}
             if integrity:
                 expected = integrity["digests"].get(tool["name"])
-                status = "unpinned" if expected is None else "verified" if expected == digest else "mismatch"
+                verification_digest = (
+                    compute_mcp_tool_digest(metadata, _can_expose_output_schema(expected)) if expected else digest
+                )
+                status = (
+                    "unpinned" if expected is None else "verified" if expected == verification_digest else "mismatch"
+                )
                 entry["integrity"] = {
                     "status": status,
                     **({"expectedDigest": expected} if expected is not None else {}),
@@ -384,9 +435,12 @@ class ConfiguredMcpToolAdapter:
         integrity = connection.get("toolIntegrity")
         if not integrity and self._verify_tool_metadata is None:
             return True
-        metadata = tool_metadata(tool)
-        digest = compute_mcp_tool_digest(metadata)
         expected = (integrity or {}).get("digests", {}).get(tool["name"])
+        include_output_schema = (
+            tool.get("outputSchema") is not None if expected is None else _can_expose_output_schema(expected)
+        )
+        metadata = tool_metadata(tool, include_output_schema)
+        digest = compute_mcp_tool_digest(metadata, include_output_schema)
         if integrity:
             reason = "unpinned" if expected is None else "mismatch" if expected != digest else None
             if reason is not None:
@@ -420,9 +474,10 @@ class ConfiguredMcpToolAdapter:
         return True
 
     async def execute_tool(self, call: JsonObject, context: Any) -> JsonObject:
-        if not self._resolved:
-            await self.list_tools()
-        binding = self._resolved.get(call["name"])
+        exposure = getattr(context, "exposure", None) or "model"
+        if not self._resolved[exposure]:
+            await self._list_tools(exposure)
+        binding = self._resolved[exposure].get(call["name"])
         if binding is None:
             return {
                 "callId": call["id"],
@@ -472,9 +527,13 @@ class ConfiguredMcpToolAdapter:
                 raise error
             return result
 
+        signal = execution["signal"]
         try:
-            result = await self._with_client(
-                binding["connectionName"], binding["connection"], execution, False, operation
+            if signal is not None:
+                signal.throw_if_aborted()
+            result = await race_abort(
+                self._with_client(binding["connectionName"], binding["connection"], execution, False, operation),
+                signal,
             )
         except ConnectionAuthorizationRequiredError as error:
             return {

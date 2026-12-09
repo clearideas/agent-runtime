@@ -13,6 +13,7 @@ from .schemas import (
     AGENT_VARIABLE_TYPES,
     CONTEXT_STRATEGIES,
     DEFAULT_RUN_LIMITS,
+    MCP_EXPOSURES,
     MESSAGES_SIGNATURE_ALGORITHM,
     MESSAGES_SIGNATURE_VERSION,
     MESSAGES_VARIABLE,
@@ -43,6 +44,7 @@ run_sandbox_usage_limits_schema = schemas.RunSandboxUsageLimits
 run_ledger_schema = schemas.RunLedger
 step_history_schema = schemas.StepHistory
 prompt_message_schema = schemas.PromptMessage
+mcp_exposures_schema = schemas.McpExposures
 agent_workspace_binding_schema = schemas.AgentWorkspaceBinding
 decision_question_schema = schemas.DecisionQuestion
 agent_step_schema = schemas.AgentStep
@@ -100,6 +102,7 @@ __all__ = [
     "AGENT_VARIABLE_TYPES",
     "CONTEXT_STRATEGIES",
     "DEFAULT_RUN_LIMITS",
+    "MCP_EXPOSURES",
     "MESSAGES_SIGNATURE_ALGORITHM",
     "MESSAGES_SIGNATURE_VERSION",
     "MESSAGES_VARIABLE",
@@ -128,6 +131,7 @@ __all__ = [
     "ExecutionPolicies",
     "JsonObject",
     "JsonValue",
+    "McpExposure",
     "MessagesMarker",
     "MessagesSignature",
     "ModelReference",
@@ -171,6 +175,7 @@ __all__ = [
     "is_safe_variable_path",
     "json_object_schema",
     "json_value_schema",
+    "mcp_exposures_schema",
     "messages_marker_of",
     "messages_marker_schema",
     "messages_signature_schema",

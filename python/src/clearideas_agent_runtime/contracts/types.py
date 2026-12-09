@@ -7,7 +7,7 @@ and exchanges them. These aliases document intent at API boundaries.
 
 from __future__ import annotations
 
-from typing import Any, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 JsonValue: TypeAlias = Any
 JsonObject: TypeAlias = dict[str, Any]
@@ -28,6 +28,7 @@ RunMessagesState: TypeAlias = dict[str, Any]
 TranscriptItem: TypeAlias = dict[str, Any]
 ModelReference: TypeAlias = dict[str, Any]
 AgentConnectionBinding: TypeAlias = dict[str, Any]
+McpExposure: TypeAlias = Literal["model", "sandbox"]
 AgentWorkspaceBinding: TypeAlias = dict[str, Any]
 SandboxCommandRecord: TypeAlias = dict[str, Any]
 AgentVariableDefinition: TypeAlias = dict[str, Any]

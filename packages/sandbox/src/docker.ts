@@ -1,5 +1,10 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+
+import { createMcpCatalog, MCP_DIRECTORY } from "./mcp-catalog.js";
+import { McpCommandScope } from "./mcp-command-scope.js";
+import { openMcpTransport } from "./mcp-relay.js";
 
 import {
   assertSandboxResourceLimits,
@@ -8,6 +13,7 @@ import {
   type SandboxFileInfo,
   type SandboxHandle,
   type SandboxInputFile,
+  type SandboxMcpRelay,
   type SandboxProcessEvent,
   type SandboxProvider,
   type SandboxProviderCapabilities,
@@ -76,6 +82,7 @@ export class DockerSandboxProvider implements SandboxProvider {
   readonly #binary: string;
   readonly #allowedImages: ReadonlySet<string>;
   readonly #now: () => Date;
+  readonly #mcpCatalogs = new Map<string, McpCommandScope>();
 
   constructor(options: DockerSandboxProviderOptions) {
     if (options.allowedImages.length === 0)
@@ -94,6 +101,16 @@ export class DockerSandboxProvider implements SandboxProvider {
     assertSandboxResourceLimits(spec.limits);
     for (const attachment of spec.attachments ?? []) {
       assertSandboxPath(attachment.target);
+      if (
+        spec.mcpCatalog &&
+        (attachment.target === MCP_DIRECTORY ||
+          attachment.target.startsWith(`${MCP_DIRECTORY}/`) ||
+          MCP_DIRECTORY.startsWith(`${attachment.target}/`))
+      ) {
+        throw new Error(
+          `Docker attachment conflicts with the MCP directory: ${attachment.target}`,
+        );
+      }
       if (
         !attachment.source.startsWith("/") ||
         attachment.source.includes(":")
@@ -117,6 +134,7 @@ export class DockerSandboxProvider implements SandboxProvider {
     await this.validate(spec);
     const name = `agent-runtime-${randomUUID()}`;
     const workspaceSize = spec.limits.workspaceTmpfsMb ?? 256;
+    const mcpDirectory = spec.mcpCatalog ? await createMcpCatalog() : undefined;
     const args = [
       "create",
       "--name",
@@ -146,6 +164,12 @@ export class DockerSandboxProvider implements SandboxProvider {
         "--volume",
         `${attachment.source}:${attachment.target}:ro`,
       ]),
+      ...(mcpDirectory
+        ? [
+            "--mount",
+            `type=bind,src=${mcpDirectory},dst=${MCP_DIRECTORY},readonly`,
+          ]
+        : []),
       ...Object.entries(spec.metadata ?? {}).flatMap(([key, value]) => [
         "--label",
         `${key}=${String(value)}`,
@@ -154,40 +178,61 @@ export class DockerSandboxProvider implements SandboxProvider {
       "sleep",
       "infinity",
     ];
-    const created = await collect(
-      this.#binary,
-      args,
-      undefined,
-      options?.signal,
-    );
-    if (created.exitCode !== 0)
-      throw new Error(
-        `docker create failed: ${created.stderr.toString("utf8").trim()}`,
+    try {
+      const created = await collect(
+        this.#binary,
+        args,
+        undefined,
+        options?.signal,
       );
-    const containerId = created.stdout.toString("utf8").trim();
-    if (!/^[a-f0-9]{12,64}$/u.test(containerId)) {
-      throw new Error("docker create returned an invalid container ID.");
+      if (created.exitCode !== 0)
+        throw new Error(
+          `docker create failed: ${created.stderr.toString("utf8").trim()}`,
+        );
+
+      const containerId = created.stdout.toString("utf8").trim();
+      if (!/^[a-f0-9]{12,64}$/u.test(containerId)) {
+        throw new Error("docker create returned an invalid container ID.");
+      }
+      const started = await collect(
+        this.#binary,
+        ["start", containerId],
+        undefined,
+        options?.signal,
+      );
+      if (started.exitCode !== 0) {
+        throw new Error(
+          `docker start failed: ${started.stderr.toString("utf8").trim()}`,
+        );
+      }
+      if (mcpDirectory) {
+        this.#mcpCatalogs.set(
+          containerId,
+          new McpCommandScope(mcpDirectory, (dispatch, signal, concurrency) =>
+            openMcpTransport(
+              this.#binary,
+              ["exec", "-i", containerId, "python3"],
+              `/tmp/agent-runtime-mcp-${randomUUID()}.sock`,
+              dispatch,
+              signal,
+              concurrency,
+            ),
+          ),
+        );
+      }
+      return {
+        id: name,
+        provider: this.name,
+        createdAt: this.#now().toISOString(),
+        providerData: { containerId },
+      };
+    } catch (error) {
+      await collect(this.#binary, ["rm", "-f", name]).catch(() => undefined);
+      if (mcpDirectory) {
+        await rm(mcpDirectory, { recursive: true, force: true });
+      }
+      throw error;
     }
-    const started = await collect(
-      this.#binary,
-      ["start", containerId],
-      undefined,
-      options?.signal,
-    );
-    if (started.exitCode !== 0) {
-      await collect(this.#binary, ["rm", "-f", containerId]).catch(
-        () => undefined,
-      );
-      throw new Error(
-        `docker start failed: ${started.stderr.toString("utf8").trim()}`,
-      );
-    }
-    return {
-      id: name,
-      provider: this.name,
-      createdAt: this.#now().toISOString(),
-      providerData: { containerId },
-    };
   }
 
   async putFiles(
@@ -283,6 +328,18 @@ export class DockerSandboxProvider implements SandboxProvider {
     }
   }
 
+  async openMcpRelay(
+    handle: SandboxHandle,
+    request: Parameters<NonNullable<SandboxProvider["openMcpRelay"]>>[1],
+    options: Parameters<NonNullable<SandboxProvider["openMcpRelay"]>>[2],
+  ): Promise<SandboxMcpRelay> {
+    const containerId = this.#containerId(handle);
+    const catalog = this.#mcpCatalogs.get(containerId);
+    if (!catalog)
+      throw new Error("This Docker sandbox has no MCP catalog mount.");
+    return catalog.open(request, options);
+  }
+
   async listFiles(
     handle: SandboxHandle,
     directory: string,
@@ -330,18 +387,27 @@ export class DockerSandboxProvider implements SandboxProvider {
   }
 
   async terminate(handle: SandboxHandle): Promise<void> {
-    const result = await collect(this.#binary, [
-      "rm",
-      "-f",
-      this.#containerId(handle),
-    ]);
-    if (
-      result.exitCode !== 0 &&
-      !result.stderr.toString("utf8").includes("No such container")
-    ) {
-      throw new Error(
-        `docker cleanup failed: ${result.stderr.toString("utf8").trim()}`,
-      );
+    const containerId = this.#containerId(handle);
+    const catalog = this.#mcpCatalogs.get(containerId);
+    try {
+      await catalog?.close();
+    } finally {
+      try {
+        const result = await collect(this.#binary, ["rm", "-f", containerId]);
+        if (
+          result.exitCode !== 0 &&
+          !result.stderr.toString("utf8").includes("No such container")
+        ) {
+          throw new Error(
+            `docker cleanup failed: ${result.stderr.toString("utf8").trim()}`,
+          );
+        }
+      } finally {
+        if (catalog) {
+          await rm(catalog.directory, { recursive: true, force: true });
+          this.#mcpCatalogs.delete(containerId);
+        }
+      }
     }
   }
 

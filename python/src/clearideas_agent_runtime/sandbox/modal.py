@@ -14,6 +14,7 @@ from .._js import time as js_time
 from .._js.abort import AbortSignal
 from .._js.errors import Error
 from .contracts import assert_sandbox_path
+from .mcp import McpDispatch, SandboxMcpRelay
 
 JsonObject = dict[str, Any]
 
@@ -22,8 +23,16 @@ class ModalSandboxProvider:
     def __init__(self, gateway: Any, name: str = "modal") -> None:
         self._gateway = gateway
         self.name = name
+        self.open_mcp_relay = None
+        if callable(getattr(gateway, "open_mcp_relay", None)):
+            self.open_mcp_relay = self._open_mcp_relay
+
+    async def _open_mcp_relay(self, handle: JsonObject, request: McpDispatch, options: JsonObject) -> SandboxMcpRelay:
+        return await self._gateway.open_mcp_relay(self._id(handle), request, options)
 
     async def create(self, spec: JsonObject, signal: AbortSignal | None = None) -> JsonObject:
+        if spec.get("mcpCatalog") and self.open_mcp_relay is None:
+            raise Error("The Modal sandbox gateway does not support MCP commands.")
         created = await self._gateway.create(spec, signal=signal)
         if not js_strings.trim(created["sandboxId"]):
             raise Error("Modal returned an empty sandbox ID.")

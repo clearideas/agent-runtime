@@ -89,6 +89,144 @@ describe("configured MCP tool adapter", () => {
     });
   });
 
+  it("keeps sandbox-only tools out of model discovery and execution", async () => {
+    const adapter = new ConfiguredMcpToolAdapter(
+      pinnedConfig(
+        { digests: { search: searchDigest } },
+        { expose: ["model", "sandbox"] },
+      ),
+      [{ ref: "documents", alias: "docs", mode: "read", expose: ["sandbox"] }],
+    );
+    const call = {
+      id: "call",
+      name: "docs__search",
+      input: { query: "example" },
+    };
+    const context = { runId: "run", stepId: "lookup", variables: {} };
+    await expect(adapter.listTools()).resolves.toEqual([]);
+    await expect(adapter.listSandboxTools()).resolves.toMatchObject([
+      { name: "docs__search" },
+    ]);
+    await expect(adapter.executeTool(call, context)).resolves.toMatchObject({
+      error: { code: "tool_not_allowed" },
+    });
+    expect(mcp.callTool).not.toHaveBeenCalled();
+    await expect(
+      adapter.executeTool(call, { ...context, exposure: "sandbox" }),
+    ).resolves.toMatchObject({
+      output: { content: [{ type: "text", text: "found" }] },
+    });
+  });
+
+  it("allows concurrent model reads only for explicitly allowed, non-destructive tools", async () => {
+    const search = { ...searchTool, annotations: { readOnlyHint: true } };
+    const describe = { ...search, name: "describe" };
+    mcp.listTools.mockResolvedValue({ tools: [search, deleteTool, describe] });
+    const adapter = new CompositeToolAdapter([
+      new ConfiguredMcpToolAdapter(
+        pinnedConfig(undefined, {
+          tools: ["search", "delete", "describe"],
+          readTools: ["search", "delete"],
+          maxConcurrentReads: 4,
+        }),
+        [{ ref: "documents", alias: "docs", mode: "read_write" }],
+      ),
+    ]);
+    await adapter.listTools();
+    const limit = (name: string) =>
+      adapter.readConcurrency({ id: "call", name, input: {} });
+    expect(limit("docs__search")).toBe(4);
+    expect(limit("docs__delete")).toBe(1);
+    expect(limit("docs__describe")).toBe(1);
+  });
+
+  it("rejects unapproved sandbox exposure and read-write sandbox bindings", async () => {
+    const binding = { ref: "documents", expose: ["sandbox"] as const };
+    const bindings = [{ ...binding, expose: [...binding.expose] }];
+    const hostDefault = new ConfiguredMcpToolAdapter(
+      pinnedConfig(undefined),
+      bindings,
+    );
+    await expect(hostDefault.listSandboxTools()).rejects.toThrow(
+      "does not allow sandbox exposure",
+    );
+    const readWrite = new ConfiguredMcpToolAdapter(
+      pinnedConfig(undefined, { expose: ["sandbox"] }),
+      bindings,
+    );
+    await expect(readWrite.listSandboxTools()).rejects.toThrow(
+      "must use read mode",
+    );
+    expect(mcp.listTools).not.toHaveBeenCalled();
+  });
+
+  it("discovers the output schema in the sandbox with a schema-aware pin", async () => {
+    const outputSchema = {
+      type: "object",
+      properties: { count: { type: "number" } },
+    };
+    const tool = { ...searchTool, outputSchema };
+    const digest = computeMcpToolDigest(tool, true);
+    const config = pinnedConfig(
+      { digests: { search: digest } },
+      { expose: ["model", "sandbox"] },
+    );
+    const bindings: AgentManifest["connections"] = [
+      { ref: "documents", mode: "read", expose: ["model", "sandbox"] },
+    ];
+    const adapter = new ConfiguredMcpToolAdapter(config, bindings);
+    mcp.listTools.mockResolvedValue({ tools: [tool] });
+    await expect(adapter.listSandboxTools()).resolves.toEqual([
+      expect.objectContaining({
+        inputSchema: searchTool.inputSchema,
+        outputSchema,
+      }),
+    ]);
+    const [modelTool] = await adapter.listTools();
+    expect(modelTool).not.toHaveProperty("outputSchema");
+    await expect(adapter.discoverTools("documents")).resolves.toEqual([
+      expect.objectContaining({
+        outputSchema,
+        digest,
+        integrity: { status: "verified", expectedDigest: digest },
+      }),
+    ]);
+
+    mcp.listTools.mockResolvedValue({ tools: [searchTool] });
+    await expect(adapter.listSandboxTools()).rejects.toMatchObject({
+      reason: "mismatch",
+    });
+    const legacy = new ConfiguredMcpToolAdapter(
+      pinnedConfig(
+        { digests: { search: searchDigest } },
+        { expose: ["model", "sandbox"] },
+      ),
+      bindings,
+    );
+    mcp.listTools.mockResolvedValue({ tools: [tool] });
+    const [legacyTool] = await legacy.listSandboxTools();
+    expect(legacyTool).not.toHaveProperty("outputSchema");
+    await expect(legacy.discoverTools("documents")).resolves.toEqual([
+      expect.objectContaining({
+        outputSchema,
+        digest,
+        integrity: { status: "verified", expectedDigest: searchDigest },
+      }),
+    ]);
+  });
+
+  it("excludes MCP metadata that fails the configured digest on the sandbox surface", async () => {
+    const adapter = new ConfiguredMcpToolAdapter(
+      pinnedConfig(
+        { digests: { search: deleteDigest }, onFailure: "exclude" },
+        { expose: ["sandbox"] },
+      ),
+      [{ ref: "documents", alias: "docs", mode: "read", expose: ["sandbox"] }],
+    );
+    await expect(adapter.listSandboxTools()).resolves.toEqual([]);
+    expect(adapter.isToolExcluded("docs__search")).toBe(true);
+  });
+
   it("namespaces tools, enforces read mode, resolves bearer secrets, and routes calls", async () => {
     const config = parseAgentRuntimeConfig({
       version: "1.0",

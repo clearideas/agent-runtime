@@ -32,6 +32,27 @@ class CompositeToolAdapter:
         self._routes = routes
         return tools
 
+    async def list_sandbox_tools(self) -> list[JsonObject]:
+        tools: dict[str, JsonObject] = {}
+        for adapter in self.adapters:
+            discover = getattr(adapter, "list_sandbox_tools", None)
+            if discover is None:
+                continue
+            for tool in await discover():
+                name = tool["name"]
+                if name in tools:
+                    raise Error(f"Sandbox MCP tool name collision: {name}.")
+                tools[name] = tool
+        return list(tools.values())
+
+    def read_concurrency(self, call: JsonObject) -> int | None:
+        read_limit = getattr(self._routes.get(call["name"]), "read_concurrency", None)
+        return read_limit(call) if read_limit is not None else None
+
+    def replay_safe(self, call: JsonObject) -> bool | None:
+        replay_safe = getattr(self._routes.get(call["name"]), "replay_safe", None)
+        return replay_safe(call) if replay_safe is not None else None
+
     def is_tool_excluded(self, name: str) -> bool:
         return name not in self._routes and any(
             getattr(adapter, "is_tool_excluded", None) is not None and adapter.is_tool_excluded(name) is True

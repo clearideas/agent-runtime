@@ -766,6 +766,8 @@ class CodeStepExecutor:
         arguments["timeoutMs"] = timeout_ms
         arguments["workspaces"] = list(step.get("workspaces") or [])
         request: JsonObject = {"stepId": step["id"], "kind": "code", "name": step["id"], "arguments": arguments}
+        if step.get("mcpTools"):
+            request["mcp"] = {"tools": step["mcpTools"], "variables": context.variables}
         if context.signal is not None:
             request["signal"] = context.signal
         try:

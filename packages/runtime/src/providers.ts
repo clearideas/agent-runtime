@@ -252,6 +252,24 @@ const modelFactory = (
         ...(definition.supportsStructuredOutputs != null
           ? { supportsStructuredOutputs: definition.supportsStructuredOutputs }
           : {}),
+        ...(definition.reasoningHistoryField === "reasoning"
+          ? {
+              transformRequestBody: (body) => ({
+                ...body,
+                messages: body.messages.map(
+                  (message: { role: string; reasoning_content?: string }) => {
+                    if (
+                      message.role !== "assistant" ||
+                      message.reasoning_content === undefined
+                    )
+                      return message;
+                    const { reasoning_content: reasoning, ...rest } = message;
+                    return { ...rest, reasoning };
+                  },
+                ),
+              }),
+            }
+          : {}),
       });
       return provider as unknown as ProviderModelFactory;
     }

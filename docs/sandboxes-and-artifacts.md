@@ -54,6 +54,28 @@ terminates it when the run ends or suspends. A code step that lists
 `workspaces` executes inside it. See
 [Workspaces and the run sandbox](./workspaces.md).
 
+## Sandbox MCP
+
+In TypeScript and Python, a host and an agent can opt a connection into
+`sandbox` exposure. The run sandbox makes the step's authorized read tools
+available at `/workspace/mcp/<alias>/tools/<tool>`. The tools accept JSON
+arguments and return JSON on stdout, so commands can retain raw data locally
+and publish summaries or artifacts. The host keeps the connection credentials
+and authorizes each request. Existing manifests default to model MCP.
+[Connection and manifest examples](./connections-and-tools.md#mcp-commands-in-a-run-sandbox).
+
+| Run sandbox provider | Sandbox MCP support                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| Docker               | Built in. Use an image with `python3` and `/bin/sh`.                                |
+| Bubblewrap           | Built in on Linux. Make `python3` and `/bin/sh` available through the system binds. |
+| Modal                | Supply a `ModalSandboxGateway` that implements a command relay.                     |
+| Other host providers | Supply a `SandboxProvider` that implements `openMcpRelay`.                          |
+
+Docker and Bubblewrap reuse the transport within a run and revoke the grant
+when each command finishes. Their catalogs and Unix socket mounts are
+provider-controlled. Both runtimes use the same manifest fields, command
+paths, JSON protocol, and host authorization rules.
+
 ## Other sandbox providers
 
 Implement `SandboxProvider` for another service:
@@ -72,6 +94,15 @@ interface SandboxProvider {
 Packaged and application-provided sandbox adapters implement the same
 lifecycle. See the [adapter catalog](./adapters.md) for included
 implementations.
+
+The optional `openMcpRelay` extension (`open_mcp_relay` in Python) receives the command's selected tools,
+abort signal, and concurrent call limit. When `SandboxSpec.mcpCatalog` is
+true, a relay-capable provider reserves the catalog mount. For an authorized
+command, project only the supplied executables, forward JSON requests to the
+runtime callback, and return a `SandboxMcpRelay` with the command's socket and
+optional token. Revoke access and clear the projections on `close()`. A reused
+transport needs a fresh token per command. Bound requests and responses and
+keep the provider's network and workspace policies in force.
 
 ## Artifact generation
 

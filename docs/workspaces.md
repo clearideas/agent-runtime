@@ -321,6 +321,10 @@ development and continuous integration. The provider probes itself before a run
 and fails composition with a clear message when bubblewrap or user namespaces
 are unavailable.
 
+Bubblewrap also supports read-only MCP commands in the run sandbox. The
+provider mounts the executable catalog and local relay socket without enabling
+network access. [Enable sandbox MCP for a connection](./connections-and-tools.md#mcp-commands-in-a-run-sandbox).
+
 ## Embedding
 
 ```ts

@@ -90,7 +90,7 @@ filterwarnings = [
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
-# The workspace helper is shared byte-for-byte with the TypeScript package.
+# The sandbox helpers are shared byte-for-byte with the TypeScript package.
 extend-exclude = ["src/clearideas_agent_runtime/sandbox/assets"]
 
 [tool.ruff.lint]
@@ -111,6 +111,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003", "B008"]
 
 [tool.pyright]
 include = ["src"]
+exclude = ["src/clearideas_agent_runtime/sandbox/assets"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 reportMissingModuleSource = false

@@ -38,6 +38,30 @@ def _python_result(schema: str, value):
     return {"success": False, "issues": result.error.issues, "message": str(result.error)}
 
 
+def test_sandbox_mcp_manifest_matches_typescript(oracle) -> None:
+    manifest = {
+        "schemaVersion": "1.0",
+        "connections": [{"ref": "docs", "expose": ["sandbox"]}],
+        "steps": [
+            {
+                "id": "read",
+                "type": "code",
+                "language": "python",
+                "code": "pass",
+                "sandbox": "run",
+                "mcpTools": ["docs__read"],
+            }
+        ],
+    }
+    invalid = {**manifest, "steps": [{**manifest["steps"][0], "sandbox": "step"}]}
+    values = [manifest, invalid]
+    schema = "agentManifestSchema"
+    assert [_python_result(schema, value) for value in values] == oracle.values(
+        "safeParse",
+        [{"schema": schema, "value": value} for value in values],
+    )
+
+
 def _compare(oracle, schema: str, corpus: list) -> None:
     wire = [json.loads(json.dumps(value)) for value in corpus]
     expected = oracle.values("safeParse", [{"schema": schema, "value": value} for value in wire])

@@ -110,6 +110,7 @@ def _model_factory(name: str, definition: JsonObject, context: ValueResolutionCo
         headers=resolve_headers(definition.get("headers"), context),
         include_usage=definition.get("includeUsage"),
         supports_structured_outputs=definition.get("supportsStructuredOutputs"),
+        reasoning_history_field=definition.get("reasoningHistoryField"),
     )
 
 

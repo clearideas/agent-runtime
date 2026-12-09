@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import itertools
 import re
@@ -948,3 +949,50 @@ class TestSummarizerControl:
         with pytest.raises(Error, match="prompt is too long"):
             await execute(step=step, policies={"context": {"overflowRetries": 0}}, model=generator(respond))
         assert calls == 1
+
+
+async def test_parallel_reads_commit_in_model_order_and_leave_writes_serial() -> None:
+    calls = [call("read", {"index": 0}), call("read", {"index": 1}), call("write")]
+    responses = iter([assistant(calls=calls), assistant("done")])
+    completed = []
+    started_first = asyncio.Event()
+    finished_second = asyncio.Event()
+
+    class Tools:
+        async def list_tools(self):
+            return [{"name": name, "inputSchema": {"type": "object"}} for name in ("read", "write")]
+
+        def read_concurrency(self, tool_call):
+            return 2 if tool_call["name"] == "read" else 1
+
+        def replay_safe(self, tool_call):
+            return tool_call["name"] == "read"
+
+        async def execute_tool(self, tool_call, context):
+            assert context.idempotency_key
+            if tool_call == calls[0]:
+                started_first.set()
+                await asyncio.wait_for(finished_second.wait(), 2)
+            elif tool_call == calls[1]:
+                await asyncio.wait_for(started_first.wait(), 2)
+                finished_second.set()
+            else:
+                assert completed == [calls[1]["id"], calls[0]["id"]]
+            completed.append(tool_call["id"])
+            return {"callId": tool_call["id"], "name": tool_call["name"], "output": "ok"}
+
+    execution = await execute(
+        step={
+            "id": "work",
+            "type": "prompt",
+            "model": {"ref": "test"},
+            "prompt": "Run the workflow",
+            "tools": ["read", "write"],
+        },
+        model=generator(lambda _: next(responses)),
+        tools=Tools(),
+    )
+    assert [event["data"]["toolCallId"] for event in execution.events if event["type"] == "model.tool.completed"] == [
+        tool_call["id"] for tool_call in calls
+    ]
+    assert any(checkpoint["continuation"].get("startedToolIndex") == 2 for checkpoint in execution.checkpoints)

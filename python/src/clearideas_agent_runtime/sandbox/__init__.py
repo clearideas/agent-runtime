@@ -3,6 +3,7 @@
 from .bubblewrap import DEFAULT_BUBBLEWRAP_BINDS, BubblewrapSandboxProvider
 from .contracts import SandboxProvider, assert_sandbox_path, assert_sandbox_resource_limits
 from .docker import DockerSandboxProvider
+from .mcp import SandboxMcpRelay
 from .policy import *
 from .policy import AdmissionContext, AdmittedCommand, SandboxPolicyError, admit_command
 from .provider_adapter import ProviderSandboxAdapter, SandboxRuntimeProfile

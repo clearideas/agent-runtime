@@ -16,7 +16,8 @@ from .._js.errors import Error, error_message
 
 MCP_TOOL_DIGEST_ALGORITHM = "sha256"
 MCP_TOOL_DIGEST_PREFIX = f"{MCP_TOOL_DIGEST_ALGORITHM}:"
-MCP_TOOL_DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+MCP_TOOL_SCHEMA_DIGEST_PREFIX = "sha256v2:"
+MCP_TOOL_DIGEST_PATTERN = re.compile(r"sha256(?:v2)?:[0-9a-f]{64}")
 
 
 def _is_empty_top_level(value: Any) -> bool:
@@ -31,13 +32,14 @@ def _canonical_value(value: Any) -> Any:
     return value
 
 
-def canonicalize_mcp_tool_metadata(tool: dict[str, Any]) -> str:
+def canonicalize_mcp_tool_metadata(tool: dict[str, Any], include_output_schema: bool = False) -> str:
     """The canonical JSON text that ``compute_mcp_tool_digest`` hashes."""
     name = tool.get("name") if isinstance(tool, dict) else None
     if not isinstance(name, str) or len(name) == 0:
         raise Error("MCP tool metadata requires a non-empty name.")
     subject: dict[str, Any] = {"name": name}
-    for field in ("title", "description", "inputSchema", "annotations"):
+    fields = ("title", "description", "inputSchema", "annotations")
+    for field in (*fields, "outputSchema") if include_output_schema else fields:
         value = tool.get(field)
         if _is_empty_top_level(value):
             continue
@@ -45,12 +47,11 @@ def canonicalize_mcp_tool_metadata(tool: dict[str, Any]) -> str:
     return js_json.stringify(_canonical_value(subject))
 
 
-def compute_mcp_tool_digest(tool: dict[str, Any]) -> str:
-    text = canonicalize_mcp_tool_metadata(tool)
-    return (
-        MCP_TOOL_DIGEST_PREFIX
-        + hashlib.sha256(js_strings.well_formed(text).encode("utf-8", "surrogatepass")).hexdigest()
-    )
+def compute_mcp_tool_digest(tool: dict[str, Any], include_output_schema: bool = False) -> str:
+    text = canonicalize_mcp_tool_metadata(tool, include_output_schema)
+    return (MCP_TOOL_SCHEMA_DIGEST_PREFIX if include_output_schema else MCP_TOOL_DIGEST_PREFIX) + hashlib.sha256(
+        js_strings.well_formed(text).encode("utf-8", "surrogatepass")
+    ).hexdigest()
 
 
 class McpToolIntegrityError(Error):

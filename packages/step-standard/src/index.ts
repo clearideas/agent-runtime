@@ -1070,6 +1070,14 @@ export class CodeStepExecutor implements StepExecutor<CodeStep> {
         stepId: context.step.id,
         kind: "code",
         name: context.step.id,
+        ...(context.step.mcpTools?.length
+          ? {
+              mcp: {
+                tools: context.step.mcpTools,
+                variables: context.variables,
+              },
+            }
+          : {}),
         arguments: {
           language: context.step.language,
           code: context.step.code,

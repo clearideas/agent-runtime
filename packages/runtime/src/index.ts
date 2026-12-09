@@ -100,7 +100,10 @@ import {
   builtInProviderDefinition,
   type AgentRuntimeConfig,
 } from "./config.js";
-import { createConfiguredToolAdapter } from "./mcp-tools.js";
+import {
+  createConfiguredToolAdapter,
+  effectiveMcpExposure,
+} from "./mcp-tools.js";
 import type { ConfiguredMcpToolAdapterOptions } from "./mcp-tools.js";
 import {
   createConfiguredModelAdapter,
@@ -193,6 +196,7 @@ export const validateRuntimeConfiguration = (
     if (!connection && binding.required !== false) {
       throw new Error(`Unknown connection "${binding.ref}".`);
     }
+    if (connection) effectiveMcpExposure(connection, binding);
     if (connection?.mode === "read" && binding.mode === "read_write") {
       throw new Error(
         `Connection "${binding.ref}" is read-only and cannot be elevated by an agent.`,
@@ -257,6 +261,13 @@ export const composeRuntime = (
         options.modelPolicy,
       )
     : undefined;
+  const usesSandboxMcp = (manifest.connections ?? []).some((binding) => {
+    const connection = config.connections[binding.ref];
+    return (
+      connection &&
+      effectiveMcpExposure(connection, binding).includes("sandbox")
+    );
+  });
   const connectionTools = includeTools
     ? createConfiguredToolAdapter(manifest, config, context, {
         ...options.toolOptions,
@@ -275,6 +286,17 @@ export const composeRuntime = (
     authorizeCommand,
     ...toolOptions
   } = options.workspaceOptions ?? {};
+  if (
+    usesSandboxMcp &&
+    (!includeWorkspaces ||
+      !connectionTools ||
+      hostRunSandbox ||
+      !config.sandbox)
+  ) {
+    throw new Error(
+      "Sandbox MCP exposure requires configured tools and a runtime-configured sandbox with an MCP relay.",
+    );
+  }
   const workspaces = includeWorkspaces
     ? (hostWorkspaces ??
       createConfiguredWorkspaceProvider(config, context, {
@@ -288,6 +310,9 @@ export const composeRuntime = (
         ...(sandboxProvider ? { sandboxProvider } : {}),
         ...(authorizeSandbox ? { authorizeSandbox } : {}),
         ...(authorizeCommand ? { authorizeCommand } : {}),
+        ...(usesSandboxMcp && connectionTools
+          ? { mcpTools: connectionTools }
+          : {}),
       }))
     : undefined;
   if (

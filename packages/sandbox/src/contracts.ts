@@ -1,3 +1,5 @@
+import type { JsonObject } from "@clearideas/agent-runtime-contracts";
+
 export type SandboxNetworkPolicy = "none" | "restricted";
 
 export interface SandboxResourceLimits {
@@ -80,6 +82,8 @@ export interface SandboxSpec {
   limits: SandboxResourceLimits;
   /** Honored only by providers whose capabilities declare readOnlyAttachments. */
   attachments?: SandboxAttachment[];
+  /** Reserve an executable, read-only MCP directory at /workspace/mcp. */
+  mcpCatalog?: boolean;
   /** Provider-visible labels, e.g. the owning run id for host cleanup. */
   metadata?: Record<string, string | number | boolean>;
 }
@@ -120,6 +124,22 @@ export interface SandboxFileInfo {
   size?: number;
 }
 
+export interface SandboxMcpTool {
+  /** Runtime tool name used for authorization and relay dispatch. */
+  name: string;
+  /** Connection alias and source name used for the filesystem path. */
+  alias: string;
+  sourceTool: string;
+}
+
+export interface SandboxMcpRelay {
+  /** Provider-local socket address passed only to the authorized command. */
+  socket: string;
+  /** Capability for the active command when the transport is reused. */
+  token?: string;
+  close(): Promise<void>;
+}
+
 export interface SandboxProvider {
   readonly name: string;
   readonly capabilities?: SandboxProviderCapabilities;
@@ -142,6 +162,16 @@ export interface SandboxProvider {
     command: SandboxCommand,
     options?: { signal?: AbortSignal },
   ): AsyncIterable<SandboxProcessEvent>;
+  /** Project executable tools and open their host relay for one command. */
+  openMcpRelay?(
+    handle: SandboxHandle,
+    request: (input: JsonObject, signal: AbortSignal) => Promise<JsonObject>,
+    options: {
+      signal: AbortSignal;
+      tools: readonly SandboxMcpTool[];
+      maxConcurrentCalls?: number;
+    },
+  ): Promise<SandboxMcpRelay>;
   listFiles(
     handle: SandboxHandle,
     directory: string,
@@ -155,7 +185,7 @@ export interface SandboxProvider {
   terminate(handle: SandboxHandle): Promise<void>;
 }
 
-const SAFE_WORKSPACE_PATH = /^\/workspace(?:\/[A-Za-z0-9._-]+)*$/u;
+const SAFE_WORKSPACE_PATH = /^\/workspace(?:\/[A-Za-z0-9._ -]+)*$/u;
 
 export const assertSandboxPath = (value: string): string => {
   if (

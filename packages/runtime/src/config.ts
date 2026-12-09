@@ -1,7 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { WORKSPACE_MODES } from "@clearideas/agent-runtime-contracts";
+import {
+  mcpExposuresSchema,
+  WORKSPACE_MODES,
+} from "@clearideas/agent-runtime-contracts";
 import { resolveRunSandboxPolicy } from "@clearideas/agent-runtime-sandbox";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -58,6 +61,8 @@ export const providerDefinitionSchema = z.strictObject({
   headers: z.record(z.string(), environmentReferenceSchema).optional(),
   includeUsage: z.boolean().optional(),
   supportsStructuredOutputs: z.boolean().optional(),
+  /** Assistant reasoning field accepted by an OpenAI-compatible endpoint. */
+  reasoningHistoryField: z.enum(["reasoning_content", "reasoning"]).optional(),
 });
 
 export type ProviderDefinition = z.infer<typeof providerDefinitionSchema>;
@@ -97,7 +102,7 @@ export type McpConnectionAuth = z.infer<typeof mcpConnectionAuthSchema>;
 
 /**
  * Host-approved tool metadata digests. When present, every tool the
- * connection exposes to a model must match its digest; an unpinned or
+ * connection exposes must match its digest; an unpinned or
  * changed definition follows `onFailure`.
  */
 export const mcpToolIntegritySchema = z.strictObject({
@@ -105,7 +110,10 @@ export const mcpToolIntegritySchema = z.strictObject({
     z.string().min(1),
     z
       .string()
-      .regex(mcpToolDigestPattern, "Expected a sha256:<64 hex> tool digest."),
+      .regex(
+        mcpToolDigestPattern,
+        "Expected a sha256 or sha256v2 tool digest with 64 hex digits.",
+      ),
   ),
   onFailure: z.enum(["fail", "exclude"]).default("fail"),
 });
@@ -121,11 +129,13 @@ export const mcpConnectionDefinitionSchema = z.strictObject({
   bearerToken: environmentReferenceSchema.optional(),
   headers: z.record(z.string(), environmentReferenceSchema).optional(),
   mode: z.enum(["read", "read_write"]).default("read"),
+  expose: mcpExposuresSchema.optional(),
   tools: z.array(z.string().min(1)).min(1),
   readTools: z.array(z.string().min(1)).default([]),
   required: z.boolean().default(false),
   connectTimeoutMs: z.number().int().positive().default(10_000),
   toolTimeoutMs: z.number().int().positive().default(30_000),
+  maxConcurrentReads: z.number().int().min(1).max(16).optional(),
   toolIntegrity: mcpToolIntegritySchema.optional(),
 });
 
@@ -226,6 +236,12 @@ export const sandboxDefinitionSchema = z
       })
       .optional(),
     limits: sandboxLimitsSchema.optional(),
+    mcp: z
+      .strictObject({
+        maxCallsPerCommand: z.number().int().min(1).max(1024).optional(),
+        maxConcurrentCalls: z.number().int().min(1).max(16).optional(),
+      })
+      .optional(),
     commands: z
       .record(commandNameSchema, sandboxCommandDefinitionSchema)
       .default({}),
