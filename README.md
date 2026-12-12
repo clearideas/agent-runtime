@@ -1,13 +1,14 @@
 # Clear Ideas Agent Runtime
 
-An open-source agent harness you embed in your own application.
+**Let your users build AI agents. Keep your application in control.**
 
-Every team that puts agents into a product ends up building a harness: the
-tool loop, a sandbox for files and commands, context compaction, retries,
-approvals, resume after a crash, and a permission check on every call. It is
-the hardest part to get right and the part nobody sees. Agent Runtime is that
-harness. You describe the agent in a YAML manifest, and the runtime runs it
-under the permissions your application grants, in TypeScript or Python.
+Clear Ideas Agent Runtime is an open-source library for TypeScript and Python.
+Your users define agents in YAML. Your application decides which tools,
+credentials, and files each agent can use.
+
+For example, a customer can define an agent that reviews a contract, drafts a
+summary, and waits for approval. A TypeScript worker can save the run at that
+point and a Python worker can resume it from the same store after approval.
 
 - **You don't write the loop.** The manifest lists the steps: prompts,
   decisions, loops, approvals, code, webhooks and sub-runs. The runtime runs
@@ -72,8 +73,14 @@ npm install @clearideas/agent-runtime
 
 See [embedding](https://agent-runtime.clearideas.com/embedding) for a minimal host.
 
-The [Python runtime](python/README.md) implements the same 1.1.2 runtime and
-checkpoint contract 1.1. Runs can resume across TypeScript and Python hosts.
+## Start in TypeScript and resume in Python
+
+Both runtimes share the agent manifest and checkpoint contract 1.1.
+Use the same file or SQLite store and provide the required host permissions
+and adapters in each process. The [handoff tests](python/tests/interop/test_cross_resume.py)
+cover both directions. See the [Python installation guide](python/README.md#install)
+and [known differences](python/README.md#known-differences) for CLI, server,
+and provider support.
 
 ## Run the showcase
 

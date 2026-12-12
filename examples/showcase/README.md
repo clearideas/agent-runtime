@@ -538,10 +538,8 @@ and require the same browser stream, host state, model requests, and stored
 run records and checkpoints, after normalizing IDs, times, ports, and
 measured durations. In Live mode, the provider must receive the same requests
 from both runtimes' OpenAI adapters. They also resume runs and continue chats
-across the two runtimes. This parity gate currently fails until the Python
-port adopts the TypeScript 0.10 durability behavior. From the repository
-root, `make test-showcase` runs this gate, and `make test` runs the Python host
-library's unit tests (`test_py/`).
+across the two runtimes. Run `make test-showcase` from the repository root to
+check parity. `make test` includes the Python host library tests (`test_py/`).
 
 ## Notes
 
