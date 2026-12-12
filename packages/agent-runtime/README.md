@@ -1,12 +1,14 @@
 # `@clearideas/agent-runtime`
 
-An open-source agent harness you embed in your own application.
+**Let your users build AI agents. Keep your application in control.**
 
-Every team that puts agents into a product ends up building a harness: the
-tool loop, a sandbox for files and commands, context compaction, retries,
-approvals, resume after a crash, and a permission check on every call. Agent
-Runtime is that harness. You describe the agent in a manifest, and the runtime
-runs it under the permissions your application grants.
+Clear Ideas Agent Runtime is an open-source library for TypeScript and Python.
+Your users define agents in YAML. Your application decides which tools,
+credentials, and files each agent can use.
+
+For example, a customer can define an agent that reviews a contract, drafts a
+summary, and waits for approval. A TypeScript worker can save the run at that
+point and a Python worker can resume it from the same store after approval.
 
 - **You don't write the loop.** The runtime runs the tool loop, retries
   provider errors, repairs invalid output and manages context. One prompt with
