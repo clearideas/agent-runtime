@@ -15,7 +15,7 @@ PATHS = {
 }
 DRIVERS = list(PATHS)
 MODELS = {
-    "openai": "gpt-5-mini",
+    "openai": "gpt-5.4-mini",
     "anthropic": "claude-sonnet-4-6",
     "google": "gemini-2.5-flash",
     "xai": "grok-4",
@@ -156,6 +156,7 @@ OPTION_CASES: dict[str, list[tuple[str, dict[str, Any], bool]]] = {
         ("conversation", {"conversation": "conv_1"}, False),
         ("logprobs", {"logprobs": True}, False),
         ("topLogprobs", {"logprobs": 3}, False),
+        ("logprobs-no-reasoning", {"logprobs": 3, "reasoningEffort": "none"}, False),
         ("metadata", {"metadata": {"team": "a"}}, False),
         ("maxToolCalls", {"maxToolCalls": 2}, False),
         ("safetyIdentifier", {"safetyIdentifier": "sid-1"}, False),

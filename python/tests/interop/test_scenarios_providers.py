@@ -78,6 +78,12 @@ def scenario(driver: str) -> dict[str, Any]:
     }
 
 
+# These recorded fixtures exercise legacy tool formats without calling live models.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Model '(google|anthropic).(gemini-2[.]5-flash|claude-3-haiku-20240307)' is deprecated:UserWarning"
+)
+
+
 @pytest.fixture(scope="module")
 def reports(oracle) -> dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
     with MockProvider() as mock:

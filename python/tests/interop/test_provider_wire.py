@@ -245,6 +245,12 @@ def exchange(cases: list[tuple[str, str]]) -> dict[str, tuple[Any, Any, Any, Any
 ALL_CASES = CASES + [(driver, f"{name}@stream") for driver, name in STREAMED]
 
 
+# These recorded fixtures exercise legacy tool formats without calling live models.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Model '(google|anthropic).(gemini-2[.]5-flash|claude-3-haiku-20240307)' is deprecated:UserWarning"
+)
+
+
 @pytest.fixture(scope="module")
 def wire(oracle):
     return exchange(ALL_CASES)

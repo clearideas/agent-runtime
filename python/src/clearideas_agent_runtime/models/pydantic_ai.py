@@ -43,6 +43,7 @@ from .ai_sdk import errors as ai_sdk_errors
 from .ai_sdk import results as ai_sdk_results
 from .ai_sdk.capture import Exchange, capturing
 from .provider_options import (
+    INCLUDE_SETTING,
     REQUEST_BODY_SETTING,
     TranslatedOptions,
     anthropic_cache_control,
@@ -513,6 +514,17 @@ OUTPUT_TOOL_NAME = "json"
 def to_call_options(request: JsonObject, value: Model | ResolvedModel, max_retries: int | None = 2) -> CallOptions:
     resolved = _resolved(value)
     options = translate_provider_options(resolved.driver, request.get("providerOptions"), resolved.name)
+    # OpenAI Responses drops both logprob fields while GPT-5+ reasoning is active.
+    model_id = resolved.model.model_name
+    if (
+        resolved.driver == "openai"
+        and model_id.startswith("gpt-")
+        and is_openai_reasoning_model(model_id)
+        and options.settings.get("openai_reasoning_effort") != "none"
+    ):
+        options.extra_body.pop("top_logprobs", None)
+        if include := options.settings.get(INCLUDE_SETTING):
+            options.settings[INCLUDE_SETTING] = [key for key in include if key != "message.output_text.logprobs"]
     settings = options.model_settings()
     messages: list[Any] = []
     system_texts: list[str] = []

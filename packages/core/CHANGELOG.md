@@ -1,5 +1,11 @@
 # @clearideas/agent-runtime-core
 
+## 1.2.1
+
+### Patch Changes
+
+- @clearideas/agent-runtime-contracts@1.2.1
+
 ## 1.2.0
 
 ### Minor Changes
