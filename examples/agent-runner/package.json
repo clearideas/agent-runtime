@@ -16,12 +16,12 @@
     "test": "npm run type-check && node --test server.test.ts"
   },
   "dependencies": {
-    "@clearideas/agent-runtime": "1.1.0",
+    "@clearideas/agent-runtime": "1.2.0",
     "ace-builds": "^1.45.2",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   },
   "engines": {

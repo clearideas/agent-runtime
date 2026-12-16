@@ -1,5 +1,17 @@
 # @clearideas/agent-runtime-config
 
+## 1.2.1
+
+### Patch Changes
+
+- 1a3ab70: Update the AI SDK provider packages and Python dependencies. Align Python with TypeScript for Cohere billed units and OpenAI reasoning model log probabilities.
+- Updated dependencies [1a3ab70]
+  - @clearideas/agent-runtime-model-ai-sdk@1.2.1
+  - @clearideas/agent-runtime-contracts@1.2.1
+  - @clearideas/agent-runtime-core@1.2.1
+  - @clearideas/agent-runtime-sandbox@1.2.1
+  - @clearideas/agent-runtime-store-local@1.2.1
+
 ## 1.2.0
 
 ### Minor Changes

@@ -40,6 +40,18 @@ def convert_usage(usage: JsonObject | None) -> JsonObject:
     }
 
 
+def _metadata(usage: JsonObject | None) -> JsonObject | None:
+    units = (usage or {}).get("billed_units") or {}
+    fields = {
+        "input_tokens": "inputTokens",
+        "output_tokens": "outputTokens",
+        "search_units": "searchUnits",
+        "classifications": "classifications",
+    }
+    billed = {name: units[key] for key, name in fields.items() if units.get(key) is not None}
+    return {"cohere": {"billedUnits": billed}} if billed else None
+
+
 def finish_reason(reason: Any) -> str:
     """``mapCohereFinishReason``."""
     if reason in ("COMPLETE", "STOP_SEQUENCE"):
@@ -58,7 +70,7 @@ class GenerateResult:
     content: list[JsonObject]
     finish_reason: JsonObject
     usage: JsonObject
-    provider_metadata: None = None
+    provider_metadata: JsonObject | None
 
 
 def generate(response: JsonObject) -> GenerateResult:
@@ -83,6 +95,7 @@ def generate(response: JsonObject) -> GenerateResult:
         content=content,
         finish_reason={"unified": finish_reason(response.get("finish_reason")), "raw": response.get("finish_reason")},
         usage=convert_usage(response.get("usage")),
+        provider_metadata=_metadata(response.get("usage")),
     )
 
 
@@ -156,4 +169,7 @@ class StreamParser:
         return out
 
     def close(self) -> list[JsonObject]:
-        return [{"type": "finish", "finishReason": self.finish, "usage": convert_usage(self.usage)}]
+        event: JsonObject = {"type": "finish", "finishReason": self.finish, "usage": convert_usage(self.usage)}
+        if metadata := _metadata(self.usage):
+            event["providerMetadata"] = metadata
+        return [event]
