@@ -20,7 +20,17 @@ export const initializeDocumentationAnalytics = async (
       siteKey,
       websiteBaseUrl: "https://clearideas.com/",
       chatEnabled: false,
-      banner: { injectStyles: false },
+      consent: {
+        measurementPolicy: "ci-docs-2026-12-18",
+        trackingWithoutConsent: "none",
+      },
+      banner: {
+        injectStyles: false,
+        title: "Documentation statistics",
+        message:
+          "We use your IP address to check regional rules. In most US states, leaving without choosing may record a page view and state. Reject to stop this. If you accept, we measure documentation visits and may estimate your state, province and city.",
+        privacyPolicyUrl: "https://clearideas.com/privacy",
+      },
     },
     { routeChanges: "manual" },
   );
