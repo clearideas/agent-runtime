@@ -1,11 +1,15 @@
 <template>
   <footer class="site-footer" aria-label="Project information">
     <p>© 2026 <a href="https://clearideas.com/">Clear Ideas Incorporated</a></p>
+    <p data-ci-regional-notice>
+      We count page views by region, browser and device to improve this site. You can turn this off in Cookie settings.
+    </p>
     <nav aria-label="Project links">
       <a href="https://github.com/clearideas/agent-runtime/blob/main/LICENSE"
         >Apache-2.0 License</a
       >
       <a href="https://github.com/clearideas/agent-runtime">GitHub</a>
+      <a href="https://clearideas.com/privacy">Privacy</a>
       <a href="#ci-consent-settings" data-ci-consent-settings
         >Cookie settings</a
       >
