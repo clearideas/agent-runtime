@@ -1,5 +1,18 @@
 # @clearideas/agent-runtime-cli
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [653c174]
+  - @clearideas/agent-runtime-core@1.2.2
+  - @clearideas/agent-runtime-config@1.2.2
+  - @clearideas/agent-runtime-server@1.2.2
+  - @clearideas/agent-runtime-store-local@1.2.2
+  - @clearideas/agent-runtime-store-sqlite@1.2.2
+  - @clearideas/agent-runtime-contracts@1.2.2
+  - @clearideas/agent-runtime-execution@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes

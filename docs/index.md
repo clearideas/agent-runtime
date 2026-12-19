@@ -104,6 +104,8 @@ extension points.
 | Run on ad hoc compute          | [Remote execution](./remote-execution.md)           |
 | Prepare a hosted deployment    | [Production guide](./production.md)                 |
 
+Need help with an agent? [Ask a question in GitHub Discussions](https://github.com/clearideas/agent-runtime/discussions/categories/q-a).
+
 ## Execution model
 
 - Agent manifests are YAML or JSON documents containing serializable values.

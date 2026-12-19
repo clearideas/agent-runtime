@@ -646,6 +646,8 @@ export interface SandboxAdapter {
 export type ModelMessage = PromptMessage;
 
 export interface ModelRequest {
+  /** The caller owns retry policy. Make one attempt without adapter retries. */
+  runtimeOwnsRetries?: boolean;
   model: string;
   messages: ModelMessage[];
   tools?: AgentTool[];

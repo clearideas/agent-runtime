@@ -682,6 +682,10 @@ def error_cases(driver: str, model: str) -> dict[str, tuple[dict[str, Any], dict
     immediate = {"retry-after-ms": "0"}
     return {
         "error-400": (request, {"status": 400, "body": error_body(driver, "Invalid request.")}),
+        "error-429-runtime": (
+            {**request, "runtimeOwnsRetries": True},
+            {"status": 429, "body": error_body(driver, "Rate limited.", "rate_limit_error", 429), "headers": immediate},
+        ),
         "error-429": (
             request,
             {"status": 429, "body": error_body(driver, "Rate limited.", "rate_limit_error", 429), "headers": immediate},

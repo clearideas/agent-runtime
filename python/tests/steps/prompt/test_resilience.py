@@ -556,12 +556,15 @@ class TestModelAndOutputRecovery:
             nonlocal attempts
             attempts += 1
             if attempts < 3:
-                raise status_error("rate limited", 429)
+                error = status_error("rate limited", 429)
+                error.responseHeaders = {"Retry-After": "4"} if attempts == 1 else {"retry-after-ms": "30000"}
+                raise error
             return assistant("ok")
 
         outcome = await execute(step=SIMPLE_STEP, model=generator(respond))
         assert outcome.result["output"] == "ok"
-        assert len([event for event in outcome.events if event["type"] == "model.retry"]) == 2
+        assert all(request["runtimeOwnsRetries"] for request in outcome.requests)
+        assert [event["data"]["delayMs"] for event in outcome.events if event["type"] == "model.retry"] == [4000, 20000]
 
     async def test_does_not_retry_non_retryable(self) -> None:
         attempts = 0

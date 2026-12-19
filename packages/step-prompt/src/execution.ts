@@ -56,6 +56,7 @@ import {
   isContextOverflowError,
   isInvalidOutputError,
   isRetryableModelError,
+  modelRetryDelayMs,
 } from "./context/errors.js";
 import { jsonBytes, jsonTextBytes, TokenEstimator } from "./context/measure.js";
 import { buildOpeningPrompt, type OpeningPrompt } from "./context/opening.js";
@@ -2036,6 +2037,7 @@ export class PromptExecution {
       const operation = modelOperation(context.signal, timeoutMs);
       const attemptRequest: ModelRequest = {
         ...request,
+        runtimeOwnsRetries: true,
         ...(operation.signal ? { signal: operation.signal } : {}),
       };
       await context.emit("model.started", {
@@ -2064,10 +2066,7 @@ export class PromptExecution {
         if (context.signal?.aborted) throw error;
         if (attempt >= retry.maxAttempts || !isRetryableModelError(error))
           throw error;
-        const delayMs = Math.min(
-          retry.maxDelayMs,
-          retry.initialDelayMs * 2 ** (attempt - 1),
-        );
+        const delayMs = modelRetryDelayMs(error, attempt, retry);
         await context.emit("model.retry", {
           reason: "retryable-error",
           attempt,

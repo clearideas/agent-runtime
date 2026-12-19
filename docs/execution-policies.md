@@ -89,6 +89,17 @@ policies:
     maxDelayMs: 60000
 ```
 
+For prompt and summary requests, the built-in adapters leave retries to the
+runtime. The first call counts toward `maxAttempts`. Set it to `1` to disable
+retries for transient errors. Previously, each runtime attempt could trigger
+two more adapter retries. Direct calls to the standalone adapters keep their
+own retry defaults. Custom adapters should disable internal retries when
+`request.runtimeOwnsRetries` is true.
+
+A provider's `retry-after-ms` or `Retry-After` header can extend the backoff
+up to `maxDelayMs`. The `delayMs` field in `model.retry` reports the selected
+delay. Output repair and context reduction can still issue new requests.
+
 A streaming attempt that fails after emitting text is retried from the start;
 clients that display `model.text.delta` should reset the step's text when they
 receive `model.retry`.

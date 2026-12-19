@@ -20,6 +20,7 @@ Cohere SDK call through a context variable read by a thin client wrapper.
 from __future__ import annotations
 
 import base64
+import inspect
 from collections.abc import Iterable
 from contextvars import ContextVar
 from typing import Any
@@ -42,6 +43,8 @@ from pydantic_ai.profiles import ModelProfile, merge_profile
 
 from .provider_options import COHERE_THINKING_SETTING
 
+# Newer Pydantic AI versions require the model name for unsupported input errors.
+_MAP_WITH_MODEL = "model_name" in inspect.signature(CohereModel._map_user_message).parameters
 _REQUEST_EXTRAS: ContextVar[dict[str, Any] | None] = ContextVar("cohere_request_extras", default=None)
 
 
@@ -143,7 +146,7 @@ class CohereChatModel(CohereModel):
         mapped: list[ChatMessageV2] = []
         for message in messages:
             if isinstance(message, _m.ModelRequest):
-                mapped.extend(self._map_user_message(message))
+                mapped.extend(self._map_request_parts(message))
                 continue
             # @ai-sdk/cohere: `text += part.text`; a turn with tool calls is sent without its text;
             # reasoning is never sent back.
@@ -159,11 +162,11 @@ class CohereChatModel(CohereModel):
             mapped[count:count] = [SystemChatMessageV2(role="system", content=p.content) for p in instruction_parts]
         return mapped
 
-    @classmethod
-    def _map_user_message(cls, message: _m.ModelRequest) -> Iterable[ChatMessageV2]:
+    def _map_request_parts(self, message: _m.ModelRequest) -> Iterable[ChatMessageV2]:
+        kwargs = {"model_name": self.model_name} if _MAP_WITH_MODEL else {}
         for part in message.parts:
             if not isinstance(part, _m.UserPromptPart) or isinstance(part.content, str):
-                yield from super()._map_user_message(_m.ModelRequest(parts=[part]))
+                yield from super()._map_user_message(_m.ModelRequest(parts=[part]), **kwargs)
                 continue
             items = list(part.content)
             if not any(_is_image(item) for item in items):

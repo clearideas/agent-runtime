@@ -266,6 +266,8 @@ def test_adapters_send_equivalent_provider_requests(wire, driver, name):
         py_error = {key: value for key, value in py_result["error"].items() if value is not None}
         assert py_error == ts_error
         assert len(py_requests) == len(ts_requests)
+        if name.startswith("error-429"):
+            assert len(ts_requests) == (1 if name.startswith("error-429-runtime") else 3)
         return
     assert ts_result["ok"], ts_result
     assert py_result["ok"], py_result

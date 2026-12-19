@@ -23,7 +23,11 @@ import type {
   ModelResult,
 } from "@clearideas/agent-runtime-core/ports";
 
-import { errorSummary, isRetryableModelError } from "./context/errors.js";
+import {
+  errorSummary,
+  isRetryableModelError,
+  modelRetryDelayMs,
+} from "./context/errors.js";
 import { jsonBytes, jsonTextBytes } from "./context/measure.js";
 import { pruneText } from "./context/prune.js";
 import {
@@ -213,6 +217,7 @@ export class PromptMessageHistoryCompactor implements MessageHistoryCompactor {
             () =>
               model.generate({
                 ...modelRequest,
+                runtimeOwnsRetries: true,
                 ...(operation.signal ? { signal: operation.signal } : {}),
               }),
             operation.signal,
@@ -229,10 +234,7 @@ export class PromptMessageHistoryCompactor implements MessageHistoryCompactor {
           if (request.signal?.aborted) throw error;
           if (attempt >= retry.maxAttempts || !isRetryableModelError(error))
             throw error;
-          const delayMs = Math.min(
-            retry.maxDelayMs,
-            retry.initialDelayMs * 2 ** (attempt - 1),
-          );
+          const delayMs = modelRetryDelayMs(error, attempt, retry);
           await request.emit("model.retry", {
             reason: "retryable-error",
             attempt,
