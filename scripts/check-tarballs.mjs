@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -20,6 +21,9 @@ const packageLicenseCleanup = path.join(
   "cleanup-package-license.mjs",
 );
 const npmCache = await mkdtemp(path.join(tmpdir(), "agent-runtime-pack-"));
+// The release wrapper supplies a fresh directory. Local checks discard the archives.
+const destination =
+  process.argv[2] === "--pack-dir" ? process.argv[3] : undefined;
 const entries = (
   await readdir(packagesDirectory, { withFileTypes: true })
 ).filter((entry) => entry.isDirectory());
@@ -46,14 +50,22 @@ for (const entry of entries) {
   });
   if (prepack.status !== 0) {
     failures.push(
-      `${manifest.name}: prepack failed: ${(
-        prepack.stderr || prepack.stdout
-      ).trim()}`,
+      `${manifest.name}: prepack failed: ${[prepack.stdout, prepack.stderr]
+        .filter(Boolean)
+        .join("\n")
+        .trim()}`,
     );
   }
   const result = spawnSync(
     npmCommand,
-    [...npmArguments, "pack", "--dry-run", "--json", "--ignore-scripts"],
+    [
+      ...npmArguments,
+      "pack",
+      "--pack-destination",
+      destination ?? npmCache,
+      "--json",
+      "--ignore-scripts",
+    ],
     {
       cwd: packageRoot,
       encoding: "utf8",
@@ -99,6 +111,26 @@ for (const entry of entries) {
     failures.push(`${manifest.name}: npm pack returned invalid JSON`);
     continue;
   }
+  if (
+    pack.name !== manifest.name ||
+    pack.version !== manifest.version ||
+    typeof pack.filename !== "string" ||
+    path.basename(pack.filename) !== pack.filename ||
+    !pack.filename.endsWith(".tgz") ||
+    !pack.integrity
+  ) {
+    failures.push(`${manifest.name}: unexpected npm archive metadata`);
+    continue;
+  }
+  const bytes = await readFile(
+    path.join(destination ?? npmCache, pack.filename),
+  );
+  const integrity =
+    "sha512-" + createHash("sha512").update(bytes).digest("base64");
+  if (integrity !== pack.integrity) {
+    failures.push(`${manifest.name}: tarball integrity mismatch`);
+    continue;
+  }
   const files = new Map(pack.files.map((file) => [file.path, file]));
   for (const required of [
     "package.json",
@@ -137,7 +169,9 @@ for (const entry of entries) {
   }
   reports.push({
     name: manifest.name,
+    version: pack.version,
     filename: pack.filename,
+    integrity: pack.integrity,
     files: files.size,
     bytes: pack.size,
     unpackedBytes: pack.unpackedSize,
@@ -154,6 +188,13 @@ if (failures.length > 0) {
   );
   process.exitCode = 1;
 } else {
+  if (destination) {
+    await writeFile(
+      path.join(destination, "tarballs.json"),
+      JSON.stringify(reports),
+      { flag: "wx" },
+    );
+  }
   process.stdout.write(`${JSON.stringify(reports, null, 2)}\n`);
   process.stdout.write(
     `Tarball contents are clean (${reports.length} packages).\n`,
