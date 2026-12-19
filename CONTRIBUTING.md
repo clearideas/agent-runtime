@@ -83,7 +83,16 @@ with their local dependencies, installs them outside the workspace, checks a
 TypeScript consumer, and runs the API and CLI with deterministic adapters. It
 requires registry access for third-party dependencies and reports combined
 installed package count and disk size. `npm run check:tarballs` separately
-checks package contents and size limits.
+packs each workspace in sequence, checks the files and size limits, and
+verifies each archive against npm's SHA-512 digest.
+
+The release job uses the same checks to prepare the archives before uploading
+any package. Each workspace's prepack build also rebuilds shared TypeScript
+projects, so running those builds concurrently can overwrite the same files.
+Changesets supplies the dependency order and publishes the checked archives
+with `--from-pack-dir`. If a build fails, fix it before retrying. If registry
+uploads partially succeed, wait for the published versions to appear on npm
+before rerunning the failed job. Changesets checks the registry again on retry.
 
 Changesets generates package changelogs, and the protected release workflow
 creates GitHub release notes. Write changesets around user-visible behavior,

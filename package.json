@@ -29,7 +29,7 @@
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/generate-runtime-version.mjs && node scripts/sync-python-version.mjs",
     "release:check": "npm run validate",
-    "release:packages": "changeset publish",
+    "release:packages": "node scripts/publish-packages.mjs",
     "test:examples": "node --test examples/patterns/patterns.test.mjs examples/patterns/anthropic-compatibility.test.mjs examples/serving/serving.test.mjs",
     "check:consumer": "node scripts/check-consumer.mjs",
     "example:showcase": "npm --prefix examples/showcase start",
