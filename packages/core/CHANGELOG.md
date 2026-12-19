@@ -1,5 +1,15 @@
 # @clearideas/agent-runtime-core
 
+## 1.2.2
+
+### Patch Changes
+
+- 653c174: Honor the configured retry budget for prompt and summary requests in TypeScript and Python. The default now allows three attempts instead of up to nine when providers keep returning transient errors. Set `modelRetry.maxAttempts` to `1` to disable these retries. Provider retry hints can extend backoff up to `maxDelayMs`. Standalone adapters keep their retry defaults.
+
+  Update AI SDK to 7.1.15 and support Pydantic AI 2.83, including its updated Cohere message mapping.
+
+- @clearideas/agent-runtime-contracts@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes

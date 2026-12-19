@@ -1,5 +1,11 @@
 # @clearideas/agent-runtime-artifacts
 
+## 1.2.2
+
+### Patch Changes
+
+- @clearideas/agent-runtime-sandbox@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes

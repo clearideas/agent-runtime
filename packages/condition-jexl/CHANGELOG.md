@@ -1,5 +1,13 @@
 # @clearideas/agent-runtime-condition-jexl
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [653c174]
+  - @clearideas/agent-runtime-core@1.2.2
+  - @clearideas/agent-runtime-contracts@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes
