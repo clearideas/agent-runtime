@@ -79,6 +79,7 @@ export const createProviderRegistryModelResolver =
   };
 
 export interface AiSdkCallOptions {
+  maxRetries?: number;
   model: LanguageModel;
   system?: string | SystemModelMessage | SystemModelMessage[];
   messages: AiSdkModelMessage[];
@@ -343,6 +344,7 @@ export class AiSdkModelAdapter implements ModelAdapter {
           : systemMessages.map((message) => message.content).join("\n\n");
     const options: AiSdkCallOptions = {
       model: this.#resolveModel(request.model),
+      ...(request.runtimeOwnsRetries ? { maxRetries: 0 } : {}),
       ...(system ? { system } : {}),
       messages: request.messages
         .filter((message) => message.role !== "system")

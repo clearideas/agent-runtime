@@ -14,6 +14,7 @@ interface ErrorLike {
   isRetryable?: unknown;
   retryable?: unknown;
   responseBody?: unknown;
+  responseHeaders?: unknown;
   cause?: unknown;
   lastError?: unknown;
   errors?: unknown;
@@ -97,6 +98,36 @@ export const isRetryableModelError = (error: unknown): boolean => {
     return status == null && NETWORK_PATTERN.test(textOf(entry));
   });
 };
+
+/** Respect provider hints within the host's backoff floor and delay cap. */
+export function modelRetryDelayMs(
+  error: unknown,
+  attempt: number,
+  policy: { initialDelayMs: number; maxDelayMs: number },
+): number {
+  const backoff = policy.initialDelayMs * 2 ** (attempt - 1);
+  for (const entry of errorChain(error)) {
+    const headers = entry.responseHeaders;
+    if (!headers || typeof headers !== "object") continue;
+    const values = new Map(
+      Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+    );
+    for (const key of ["retry-after-ms", "retry-after"]) {
+      const raw = values.get(key);
+      if (typeof raw !== "string") continue;
+      const value = raw.trim();
+      let hint: number;
+      if (/^\d+(?:\.\d+)?$/.test(value)) {
+        hint = Number(value) * (key === "retry-after" ? 1000 : 1);
+      } else if (key === "retry-after" && value.endsWith("GMT")) {
+        hint = Date.parse(value) - Date.now();
+      } else continue;
+      if (Number.isFinite(hint) && hint >= 0)
+        return Math.min(policy.maxDelayMs, Math.max(backoff, Math.ceil(hint)));
+    }
+  }
+  return Math.min(policy.maxDelayMs, backoff);
+}
 
 /** The final answer did not match the step's output schema. */
 export const isInvalidOutputError = (error: unknown): boolean =>

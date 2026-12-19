@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/clearideas/agent-runtime/discussions/categories/q-a
+    about: Get help building, embedding or running an agent.
   - name: Security vulnerability
     url: https://github.com/clearideas/agent-runtime/security/advisories/new
     about: Report vulnerabilities privately; do not open a public issue.

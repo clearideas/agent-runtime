@@ -681,18 +681,27 @@ describe("model and output recovery", () => {
     const { result, events } = await execute({
       step: simpleStep,
       model: {
-        generate: async () => {
+        generate: async (request) => {
+          expect(request.runtimeOwnsRetries).toBe(true);
           attempts += 1;
           if (attempts < 3)
-            throw Object.assign(new Error("rate limited"), { statusCode: 429 });
+            throw Object.assign(new Error("rate limited"), {
+              statusCode: 429,
+              responseHeaders:
+                attempts === 1
+                  ? { "Retry-After": "4" }
+                  : { "retry-after-ms": "30000" },
+            });
           return assistant({ text: "ok" });
         },
       },
     });
     expect(result.output).toBe("ok");
-    expect(events.filter((event) => event.type === "model.retry")).toHaveLength(
-      2,
-    );
+    expect(
+      events
+        .filter((event) => event.type === "model.retry")
+        .map((event) => event.data?.delayMs),
+    ).toEqual([4000, 20000]);
   });
 
   it("does not retry errors that are not retryable", async () => {

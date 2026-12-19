@@ -333,3 +333,59 @@ describe("recoverable provider behavior through the real AI SDK", () => {
     },
   );
 });
+
+describe("runtime retry budget", () => {
+  it.each(["stream", "generate"] as const)(
+    "%s: one provider call per runtime attempt",
+    async (mode) => {
+      for (const maxAttempts of [1, 3]) {
+        let calls = 0;
+        const fail = async (): Promise<never> => {
+          calls++;
+          throw new APICallError({
+            message: "Rate limited",
+            url: "https://mock.invalid",
+            requestBodyValues: {},
+            statusCode: 429,
+            responseHeaders: { "retry-after-ms": "0" },
+            isRetryable: true,
+          });
+        };
+        const model = new MockLanguageModelV4({
+          doGenerate: fail,
+          doStream: fail,
+        });
+        const adapter = new AiSdkModelAdapter({
+          resolveModel: () => model as never,
+        });
+        const events: string[] = [];
+        const runtime = createAgentRuntime({
+          manifest: defineAgent({
+            schemaVersion: "1.0",
+            model: { provider: "mock", model: "model" },
+            policies: {
+              modelRetry: { maxAttempts, initialDelayMs: 0, maxDelayMs: 0 },
+            },
+            steps: [{ id: "read", type: "prompt", prompt: "Read." }],
+          }),
+          eventSinks: [
+            {
+              async emit(event) {
+                events.push(event.type);
+              },
+            },
+          ],
+          model:
+            mode === "stream"
+              ? adapter
+              : { generate: (request) => adapter.generate(request) },
+        });
+        await expect(runtime.run({})).rejects.toThrow(/Rate limited/);
+        expect(calls).toBe(maxAttempts);
+        expect(events.filter((type) => type === "model.retry")).toHaveLength(
+          maxAttempts - 1,
+        );
+      }
+    },
+  );
+});

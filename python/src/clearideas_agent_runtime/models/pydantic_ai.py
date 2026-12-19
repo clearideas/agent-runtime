@@ -979,7 +979,7 @@ class PydanticAIModelAdapter:
         # Provider SDKs do not retry; the adapter retries the way the AI SDK does (``_retrying``).
         return to_call_options(request, self._resolve_model(request["model"]), 0)
 
-    async def _retrying(self, call: CallOptions, attempt: Callable[[], Awaitable[Any]]) -> Any:
+    async def _retrying(self, request: JsonObject, call: CallOptions, attempt: Callable[[], Awaitable[Any]]) -> Any:
         """``attempt`` with AI SDK errors and retries (``maxRetries``, default 2)."""
         signal = call.signal
 
@@ -995,7 +995,7 @@ class PydanticAIModelAdapter:
 
         return await ai_sdk_errors.retry(
             once,
-            max_retries=self._max_retries or 0,
+            max_retries=0 if request.get("runtimeOwnsRetries") else (self._max_retries or 0),
             is_abort=lambda error: signal is not None and signal.aborted,
             sleep=lambda seconds: _with_signal(asyncio.sleep(seconds), signal),
         )
@@ -1022,7 +1022,7 @@ class PydanticAIModelAdapter:
 
     async def generate(self, request: JsonObject) -> JsonObject:
         call = self.call_options(request)
-        response, capture = await self._retrying(call, lambda: _with_signal(self._request(call), call.signal))
+        response, capture = await self._retrying(request, call, lambda: _with_signal(self._request(call), call.signal))
         result = self._sdk_result(call, request, capture.successful())
         if result is not None:
             return result
@@ -1049,7 +1049,7 @@ class PydanticAIModelAdapter:
             manager = self._stream_request(call)
             return manager, await manager.__aenter__()
 
-        (manager, streamed), capture = await self._retrying(call, open_stream)
+        (manager, streamed), capture = await self._retrying(request, call, open_stream)
         failed = True
         try:
             exchange = capture.successful()

@@ -20,7 +20,7 @@ from ..._js import time as js_time
 from ...core.errors import RunSuspendedError
 from ...core.messages import MessageHistoryCompactionRequest
 from ...core.runtime import maybe_await
-from .context.errors import error_summary, is_retryable_model_error
+from .context.errors import error_summary, is_retryable_model_error, model_retry_delay_ms
 from .context.measure import json_bytes, json_text_bytes
 from .context.prune import prune_text
 from .context.summarize import (
@@ -176,7 +176,7 @@ class PromptMessageHistoryCompactor:
                     await request.emit(
                         "model.started", {"model": model_request["model"], "provider": provider, "purpose": "summarize"}
                     )
-                    attempt_request = dict(model_request)
+                    attempt_request = {**model_request, "runtimeOwnsRetries": True}
                     if operation.signal is not None:
                         attempt_request["signal"] = operation.signal
                     result = await race_with_signal(
@@ -190,7 +190,7 @@ class PromptMessageHistoryCompactor:
                         raise error from (caught if error is not caught else None)
                     if attempt >= retry["maxAttempts"] or not is_retryable_model_error(error):  # pyright: ignore[reportOperatorIssue]
                         raise error from (caught if error is not caught else None)
-                    delay_ms = min(retry["maxDelayMs"], retry["initialDelayMs"] * 2 ** (attempt - 1))  # pyright: ignore[reportArgumentType]
+                    delay_ms = model_retry_delay_ms(error, attempt, retry)
                     await request.emit(
                         "model.retry",
                         {

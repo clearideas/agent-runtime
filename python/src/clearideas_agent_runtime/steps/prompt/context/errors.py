@@ -10,7 +10,10 @@ dictionaries.
 from __future__ import annotations
 
 import errno as _errno
+import math
 import re
+import time
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from ...._js.errors import error_message, error_name
@@ -192,3 +195,30 @@ def error_summary(error: Any) -> dict[str, Any]:
     if status is not None:
         summary["statusCode"] = status
     return summary
+
+
+def model_retry_delay_ms(error: Any, attempt: int, policy: dict[str, Any]) -> int:
+    """Respect provider hints within the host's backoff floor and delay cap."""
+    backoff = policy["initialDelayMs"] * 2 ** (attempt - 1)
+    for entry in _error_chain(error):
+        headers = _get(entry, "responseHeaders", "response_headers")
+        if not isinstance(headers, dict):
+            continue
+        values = {str(key).lower(): value for key, value in headers.items()}
+        for key in ("retry-after-ms", "retry-after"):
+            raw = values.get(key)
+            if not isinstance(raw, str):
+                continue
+            value = raw.strip()
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+                hint = float(value) * (1000 if key == "retry-after" else 1)
+            elif key == "retry-after" and value.endswith("GMT"):
+                try:
+                    hint = (parsedate_to_datetime(value).timestamp() - time.time()) * 1000
+                except (TypeError, ValueError, OverflowError, OSError):
+                    continue
+            else:
+                continue
+            if math.isfinite(hint) and hint >= 0:
+                return min(policy["maxDelayMs"], max(backoff, math.ceil(hint)))
+    return min(policy["maxDelayMs"], backoff)

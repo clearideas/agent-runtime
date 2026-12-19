@@ -121,6 +121,8 @@ without a model account, and shows how to connect a chat front end.
 
 ## Documentation
 
+[Ask a question in GitHub Discussions](https://github.com/clearideas/agent-runtime/discussions/categories/q-a) about building, embedding or running agents.
+
 The complete documentation is available at
 [agent-runtime.clearideas.com](https://agent-runtime.clearideas.com/).
 

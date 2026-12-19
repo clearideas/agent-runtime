@@ -45,6 +45,7 @@ from .context.errors import (
     is_context_overflow_error,
     is_invalid_output_error,
     is_retryable_model_error,
+    model_retry_delay_ms,
 )
 from .context.measure import TokenEstimator, json_bytes, json_text_bytes
 from .context.opening import OpeningPrompt, build_opening_prompt
@@ -1725,7 +1726,7 @@ class PromptExecution:
         while True:
             self._suspend_if_exhausted()
             operation = model_operation(context.signal, timeout_ms)
-            attempt_request = {**request}
+            attempt_request = {**request, "runtimeOwnsRetries": True}
             if operation.signal is not None:
                 attempt_request["signal"] = operation.signal
             started: JsonObject = {"model": request["model"], "provider": provider}
@@ -1752,7 +1753,7 @@ class PromptExecution:
                     if error is caught:
                         raise
                     raise error from caught
-                delay_ms = min(retry["maxDelayMs"], retry["initialDelayMs"] * 2 ** (attempt - 1))
+                delay_ms = model_retry_delay_ms(error, attempt, retry)
                 retry_data: JsonObject = {
                     "reason": "retryable-error",
                     "attempt": attempt,

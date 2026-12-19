@@ -109,6 +109,17 @@ The transcript is durable model conversation content committed with run state.
 Text and reasoning deltas are transient events; the completed transcript is the
 authoritative record.
 
+## Agent trajectory
+
+A trajectory is the observable path an agent takes toward its goal during a run.
+Two agents might both recommend paying an invoice. One checked the purchase
+order and confirmed delivery. The other relied on the invoice alone.
+Their answers match, but their trajectories differ.
+
+Use [events and the transcript](./events-and-streaming.md) to follow the steps
+the agent took, the tools it called and the results it received. A conversation
+can span several runs, each with its own trajectory.
+
 ## Adapters
 
 | Adapter                        | Responsibility                              |

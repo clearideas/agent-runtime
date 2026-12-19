@@ -120,6 +120,10 @@ to add tracing, register OpenTelemetryEventSink alongside those sinks as shown
 above. Configure OTEL_TRACES_EXPORTER=otlp and OTEL_EXPORTER_OTLP_ENDPOINT
 for an OpenTelemetry collector.
 
+To follow a [trajectory](./concepts.md#agent-trajectory) across a pause, group
+events by run ID and sort by attempt, then sequence. For example, check whether
+an approval completed before the agent called a tool.
+
 ## Event catalog
 
 The supported event families are:

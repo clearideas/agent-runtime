@@ -21,6 +21,9 @@ Database integrations implement `RunStore`.
 A durable store implements create/load, latest checkpoint, resume reservation,
 checkpoint save, suspension, completion, failure, and cancellation.
 
+When a run resumes after an interruption, its [trajectory](./concepts.md#agent-trajectory)
+continues from the latest checkpoint under a new attempt number.
+
 Store requirements:
 
 - run IDs are unique;

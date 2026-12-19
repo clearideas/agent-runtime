@@ -1,0 +1,48 @@
+name: Upstream SDK compatibility
+
+# Test new stable SDKs in disposable checkouts, independently of release pins.
+on:
+  schedule:
+    - cron: "27 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [ai, pydantic-ai-slim]
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Select the latest AI SDK for both adapters
+        if: matrix.sdk == 'ai'
+        run: |
+          npm install --save-exact --ignore-scripts ai@latest -w @clearideas/agent-runtime-config -w @clearideas/agent-runtime-model-ai-sdk
+          npm ls ai
+      - run: make install
+      - name: Locate the local uv bootstrap when needed
+        run: echo "$PWD/python/.bootstrap/bin" >> "$GITHUB_PATH"
+      - name: Test the latest Pydantic AI outside the release constraints
+        if: matrix.sdk == 'pydantic-ai-slim'
+        working-directory: python
+        run: |
+          uv pip install --upgrade 'pydantic-ai-slim[openai,anthropic,google,groq,cohere,xai]'
+          uv pip show pydantic-ai-slim
+      - run: npm test -w @clearideas/agent-runtime-model-ai-sdk -w @clearideas/agent-runtime-config
+      - run: npm test -w @clearideas/agent-runtime -- src/decision.test.ts
+      - name: Compare provider requests, results and retry counts
+        working-directory: python
+        run: .venv/bin/python -m pytest tests/models tests/interop/test_provider_wire.py tests/interop/test_scenarios_providers.py
