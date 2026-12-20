@@ -67,6 +67,13 @@ def test_a_run_started_by_one_cli_is_inspected_and_resumed_by_the_other(tmp_path
             js_json.stringify(
                 {
                     "version": "1.0",
+                    "models": {
+                        "primary": {
+                            "provider": "local",
+                            "model": "llama3",
+                            "pricing": {"currency": "USD", "inputPerMillion": 2, "outputPerMillion": 8},
+                        }
+                    },
                     "providers": {
                         "local": {
                             "driver": "openai-compatible",
@@ -81,7 +88,7 @@ def test_a_run_started_by_one_cli_is_inspected_and_resumed_by_the_other(tmp_path
             js_json.stringify(
                 {
                     "schemaVersion": "1.0",
-                    "model": {"provider": "local", "model": "llama3"},
+                    "model": {"ref": "primary"},
                     "steps": [
                         {"id": "first", "type": "prompt", "prompt": "One", "outputVariable": "one"},
                         {"id": "second", "type": "prompt", "prompt": "Two {{ one }}", "includeInFinalOutput": True},
@@ -103,6 +110,17 @@ def test_a_run_started_by_one_cli_is_inspected_and_resumed_by_the_other(tmp_path
         assert summary == {"runId": "py-run", "status": "completed", "stepCount": 2, "artifactCount": 0}
         read_back = typescript("inspect", "py-run", cwd=str(tmp_path), env=env)
         assert js_json.parse(read_back.stdout)["run"]["status"] == "completed"
+        for run_id in ("shared", "py-run"):
+            args = ("trajectory", run_id, "--format", "json")
+            ts = typescript(*args, cwd=str(tmp_path), env=env)
+            py = python(*args, cwd=str(tmp_path), env=env)
+            assert ts.returncode == py.returncode == 0, (ts.stderr, py.stderr)
+            report = js_json.parse(ts.stdout)
+            assert report == js_json.parse(py.stdout)
+            assert report["summary"]["requests"] == 2
+            assert "Two answer" not in ts.stdout
+            assert report["summary"]["usage"]["costStatus"] == "estimated"
+            assert report["summary"]["usage"]["currency"] == "USD"
 
 
 def test_an_agent_run_manifest_runs_identically_in_both_clis(tmp_path, oracle) -> None:

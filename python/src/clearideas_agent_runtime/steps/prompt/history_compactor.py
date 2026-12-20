@@ -182,6 +182,10 @@ class PromptMessageHistoryCompactor:
                     result = await race_with_signal(
                         lambda request=attempt_request: model.generate(request), operation.signal
                     )
+                    for warning in result.get("warnings", []):
+                        await request.emit(
+                            "model.warning", {key: warning[key] for key in ("code", "feature") if key in warning}
+                        )
                     await request.emit("model.completed", {**safe_model_completed_data(result), "purpose": "summarize"})
                     return result
                 except Exception as caught:

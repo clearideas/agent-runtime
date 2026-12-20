@@ -78,7 +78,50 @@ export const createProviderRegistryModelResolver =
     return provider(parsed.modelId);
   };
 
+// Never retain free-form provider messages, details or option values.
+function collectWarnings(
+  warnings: NonNullable<ModelResult["warnings"]>[number][],
+) {
+  return ({
+    warnings: items,
+  }: {
+    warnings: readonly { type: string; feature?: unknown }[];
+  }) => {
+    for (const item of items) {
+      const code =
+        item.type === "unsupported"
+          ? "UNSUPPORTED_SETTING"
+          : item.type === "compatibility"
+            ? "MODEL_COMPATIBILITY_WARNING"
+            : item.type === "deprecated"
+              ? "DEPRECATED_FEATURE"
+              : "PROVIDER_WARNING";
+      const feature =
+        typeof item.feature === "string" &&
+        [
+          "temperature",
+          "topP",
+          "topK",
+          "logprobs",
+          "maxOutputTokens",
+          "tools",
+          "toolChoice",
+          "seed",
+          "responseFormat",
+          "stopSequences",
+          "presencePenalty",
+          "frequencyPenalty",
+        ].includes(item.feature)
+          ? item.feature
+          : undefined;
+      if (!warnings.some((w) => w.code === code && w.feature === feature))
+        warnings.push({ code, ...(feature ? { feature } : {}) });
+    }
+  };
+}
+
 export interface AiSdkCallOptions {
+  onWarning?: ReturnType<typeof collectWarnings>;
   maxRetries?: number;
   model: LanguageModel;
   system?: string | SystemModelMessage | SystemModelMessage[];
@@ -214,8 +257,14 @@ export class AiSdkModelAdapter implements ModelAdapter {
   }
 
   async generate(request: ModelRequest): Promise<ModelResult> {
-    const result = await this.#generateText(this.#toCallOptions(request));
-    return this.#toModelResult(request, result);
+    const warnings: NonNullable<ModelResult["warnings"]>[number][] = [];
+    const result = await this.#generateText({
+      ...this.#toCallOptions(request),
+      onWarning: collectWarnings(warnings),
+    });
+    const completed = this.#toModelResult(request, result);
+    if (warnings.length) completed.warnings = warnings;
+    return completed;
   }
 
   async *stream(
@@ -226,7 +275,11 @@ export class AiSdkModelAdapter implements ModelAdapter {
     | { type: "tool-call"; call: ToolCall }
     | { type: "completed"; result: ModelResult }
   > {
-    const result = this.#streamText(this.#toCallOptions(request));
+    const warnings: NonNullable<ModelResult["warnings"]>[number][] = [];
+    const result = this.#streamText({
+      ...this.#toCallOptions(request),
+      onWarning: collectWarnings(warnings),
+    });
     let text = "";
     let reasoning = "";
     let finishReason: string | undefined;
@@ -316,6 +369,7 @@ export class AiSdkModelAdapter implements ModelAdapter {
       structuredOutput,
       responseMessages,
     });
+    if (warnings.length) completed.warnings = warnings;
     yield { type: "completed", result: completed };
   }
 

@@ -93,7 +93,16 @@ class JevBinding(ZodModel):
 DecisionBinding = discriminated("provider", LunaBinding, JevBinding)
 
 
+class ModelPricing(ZodModel):
+    currency: string(regex=("/^[A-Z]{3}$/u", None))
+    inputPerMillion: number(ge=0)
+    outputPerMillion: number(ge=0)
+    cachedInputPerMillion: optional(number(ge=0)) = None
+    cacheWritePerMillion: optional(number(ge=0)) = None
+
+
 class ConfiguredModelDefinition(ZodModel):
+    pricing: optional(ModelPricing) = None
     provider: Name
     model: NonEmpty
     options: optional(record(Str, unknown())) = None
@@ -358,7 +367,18 @@ class AgentRuntimeConfig(ZodModel):
                             order=ORDER,
                         )
                     )
+        currency = None
         for name, model in js_json.js_entries(config.get("models") or {}):
+            if pricing := model.get("pricing"):
+                currency = currency or pricing["currency"]
+                if currency != pricing["currency"]:
+                    issues.append(
+                        custom(
+                            "All model prices must use one currency.",
+                            ["models", name, "pricing", "currency"],
+                            order=ORDER,
+                        )
+                    )
             if model["provider"] not in providers and not is_built_in_provider_name(model["provider"]):
                 issues.append(
                     custom(

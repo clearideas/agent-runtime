@@ -7,3 +7,4 @@ export * from "./policies.js";
 export * from "./state.js";
 export * from "./decisions.js";
 export * from "./templates.js";
+export * from "./inspection.js";

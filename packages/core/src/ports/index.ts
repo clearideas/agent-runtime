@@ -660,6 +660,14 @@ export interface ModelRequest {
 }
 
 export interface ModelResult {
+  warnings?: readonly {
+    code:
+      | "UNSUPPORTED_SETTING"
+      | "MODEL_COMPATIBILITY_WARNING"
+      | "DEPRECATED_FEATURE"
+      | "PROVIDER_WARNING";
+    feature?: string;
+  }[];
   output?: JsonValue;
   transcript: TranscriptItem[];
   toolCalls?: ToolCall[];

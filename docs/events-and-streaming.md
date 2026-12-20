@@ -124,6 +124,46 @@ To follow a [trajectory](./concepts.md#agent-trajectory) across a pause, group
 events by run ID and sort by attempt, then sequence. For example, check whether
 an approval completed before the agent called a tool.
 
+## Inspect a run
+
+A trajectory describes one run across its attempts. A conversation can contain
+many runs. Use either CLI with the same local store.
+
+```sh
+agent-runtime inspect run-42 --format pretty
+agent-runtime inspect run-42 --format summary
+agent-runtime trajectory run-42
+agent-runtime-py trajectory run-42 --format json --events ./events.jsonl
+```
+
+`inspect` still returns the full persisted record by default, which may contain
+sensitive content. Use `--format summary` for a compact JSON report. The
+trajectory command prints the ordered event outline or returns both
+`summary` and `trajectory` as JSON. Hosts can call `inspectExecution(run, events, checkpoint)`
+or Python's `clearideas_agent_runtime.core.inspect_execution` directly.
+
+Rows are sorted by attempt and sequence. They omit text and reasoning deltas,
+tool arguments, results, raw errors and provider metadata. Names and identifiers
+remain visible. Protect the source logs. When events are missing, the report
+can use checkpoint usage and shows the event log as unavailable. Counts describe
+observed events only. A recorded start and end cannot prove every event arrived.
+A partial cost is the sum of known estimates. Unknown cost is distinct from zero.
+
+Each `model.started` event ID is the runtime request ID. Match `data.requestId`
+on warnings, retries, completions and usage. A retry starts a fresh request.
+`latencyMs` measures elapsed time to completion, retry or an associated step
+failure. Step and tool `durationMs` measure time between lifecycle events, which
+can include time waiting for parallel work to commit. Tool outcomes distinguish
+success, failure and rejection. A rejected tool can have no start or duration.
+Decision calls carry `purpose: decision` and summarization uses `purpose: summarize`.
+
+The AI SDK adapter maps warnings to `UNSUPPORTED_SETTING`,
+`MODEL_COMPATIBILITY_WARNING`, `DEPRECATED_FEATURE` or `PROVIDER_WARNING`.
+The Python adapter reports supported diagnostics for dropped log probabilities
+and schema fallback. The SDKs can produce different warnings. The adapters
+omit provider warning text. OpenTelemetry includes request IDs, warning codes,
+tool outcomes, retry delays, cache writes and estimated costs when available.
+
 ## Event catalog
 
 The supported event families are:
@@ -132,7 +172,7 @@ The supported event families are:
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Run         | `run.started`, `run.resumed`, `run.suspended`, `run.interrupted`, `run.completed`, `run.failed`, `run.cancelled`, `run.heartbeat`    |
 | Step        | `step.started`, `step.skipped`, `step.completed`, `step.failed`                                                                      |
-| Model       | `model.started`, `model.text.delta`, `model.reasoning.delta`, `model.usage`, `model.completed`, `model.retry`                        |
+| Model       | `model.started`, `model.text.delta`, `model.reasoning.delta`, `model.usage`, `model.completed`, `model.retry`, `model.warning`       |
 | Tool        | `model.tool.requested`, `model.tool.started`, `model.tool.completed`                                                                 |
 | Context     | `context.reduced`                                                                                                                    |
 | Loop        | `loop.iteration.started`, `loop.iteration.completed`, `loop.iteration.skipped`, `loop.goal.met`                                      |

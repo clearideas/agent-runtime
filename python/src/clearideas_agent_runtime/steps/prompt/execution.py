@@ -1740,6 +1740,10 @@ class PromptExecution:
                     result = await race_with_signal(
                         lambda request=attempt_request: context.model.generate(request), attempt_request.get("signal")
                     )
+                for warning in result.get("warnings", []):
+                    await context.emit(
+                        "model.warning", {key: warning[key] for key in ("code", "feature") if key in warning}
+                    )
                 if purpose:
                     await context.emit("model.completed", {**safe_model_completed_data(result), "purpose": purpose})
                 return result

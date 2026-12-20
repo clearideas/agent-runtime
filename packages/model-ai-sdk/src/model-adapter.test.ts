@@ -769,3 +769,21 @@ describe("AiSdkModelAdapter", () => {
     );
   });
 });
+it("drops raw warning messages and unknown feature names", async () => {
+  const adapter = new AiSdkModelAdapter({
+    resolveModel: () => fakeModel,
+    generateText: async (options) => {
+      options.onWarning?.({
+        warnings: [
+          { type: "unsupported", feature: "temperature" },
+          { type: "other", feature: "secret-value" },
+        ],
+      });
+      return { text: "ok", toolCalls: [] };
+    },
+  });
+  expect((await adapter.generate(request())).warnings).toEqual([
+    { code: "UNSUPPORTED_SETTING", feature: "temperature" },
+    { code: "PROVIDER_WARNING" },
+  ]);
+});

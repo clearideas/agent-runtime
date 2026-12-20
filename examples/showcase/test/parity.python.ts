@@ -275,6 +275,7 @@ const SHA256 = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gu;
 /** Measured, not computed: never equal across two runs. */
 const MEASURED = new Set([
   "durationMs",
+  "latencyMs",
   "sandboxSecondsUsed",
   "activeMs",
   "pid",

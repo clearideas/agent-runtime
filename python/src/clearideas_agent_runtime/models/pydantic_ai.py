@@ -472,6 +472,17 @@ class CallOptions:
     output_mode: str | None = None
     signal: AbortSignal | None = None
     options: TranslatedOptions | None = None
+    dropped_logprobs: bool = False
+
+    def with_warnings(self, result: JsonObject) -> JsonObject:
+        features = []
+        if self.dropped_logprobs:
+            features.append("logprobs")
+        if self.output_mode == "json-object" and self.resolved.driver in ("openai-compatible", "groq"):
+            features.append("responseFormat")
+        if features:
+            result["warnings"] = [{"code": "UNSUPPORTED_SETTING", "feature": feature} for feature in features]
+        return result
 
 
 def _merge_requests(messages: list[Any]) -> list[Any]:
@@ -516,13 +527,16 @@ def to_call_options(request: JsonObject, value: Model | ResolvedModel, max_retri
     options = translate_provider_options(resolved.driver, request.get("providerOptions"), resolved.name)
     # OpenAI Responses drops both logprob fields while GPT-5+ reasoning is active.
     model_id = resolved.model.model_name
+    dropped_logprobs = False
     if (
         resolved.driver == "openai"
         and model_id.startswith("gpt-")
         and is_openai_reasoning_model(model_id)
         and options.settings.get("openai_reasoning_effort") != "none"
     ):
-        options.extra_body.pop("top_logprobs", None)
+        dropped_logprobs = options.extra_body.pop(
+            "top_logprobs", None
+        ) is not None or "message.output_text.logprobs" in (options.settings.get(INCLUDE_SETTING) or [])
         if include := options.settings.get(INCLUDE_SETTING):
             options.settings[INCLUDE_SETTING] = [key for key in include if key != "message.output_text.logprobs"]
     settings = options.model_settings()
@@ -648,6 +662,7 @@ def to_call_options(request: JsonObject, value: Model | ResolvedModel, max_retri
         output_mode=output_mode,
         signal=request.get("signal"),
         options=options,
+        dropped_logprobs=dropped_logprobs,
     )
 
 
@@ -1025,9 +1040,9 @@ class PydanticAIModelAdapter:
         response, capture = await self._retrying(request, call, lambda: _with_signal(self._request(call), call.signal))
         result = self._sdk_result(call, request, capture.successful())
         if result is not None:
-            return result
+            return call.with_warnings(result)
         result, _ = _build_result(call, request, response, self._now, self._generate_id)
-        return result
+        return call.with_warnings(result)
 
     async def stream(self, request: JsonObject) -> AsyncIterator[JsonObject]:
         call = self.call_options(request)
@@ -1086,13 +1101,15 @@ class PydanticAIModelAdapter:
                 raise NoObjectGeneratedError(str(error), error.text) from error
             yield {
                 "type": "completed",
-                "result": ai_sdk_core.build_model_result(request, step, self._iso_now, self._generate_id),
+                "result": call.with_warnings(
+                    ai_sdk_core.build_model_result(request, step, self._iso_now, self._generate_id)
+                ),
             }
             return
         result, tool_calls = _build_result(call, request, response, self._now, self._generate_id)
         for tool_call in tool_calls:
             yield {"type": "tool-call", "call": tool_call}
-        yield {"type": "completed", "result": result}
+        yield {"type": "completed", "result": call.with_warnings(result)}
 
 
 def _stream_deltas(event: Any, thinking_indexes: set[int]) -> list[JsonObject]:

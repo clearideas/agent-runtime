@@ -277,5 +277,12 @@ def test_adapters_send_equivalent_provider_requests(wire, driver, name):
     expected = normalize(driver, path, ts_requests[0]["body"])
     actual = normalize(driver, path, py_requests[0]["body"])
     assert actual == expected
+    # The JS SDK independently warns about its legacy media and reasoning
+    # representations. Assert the exact safe diagnostic before comparing the
+    # common result. These are not Pydantic AI deprecations.
+    if name == "media" or (driver == "cohere" and name == "image-detail"):
+        assert ts_result["result"].pop("warnings") == [{"code": "DEPRECATED_FEATURE"}]
+    if driver in ("openai", "anthropic", "xai") and name in ("reasoning-history", "assistant-parts"):
+        assert ts_result["result"].pop("warnings") == [{"code": "PROVIDER_WARNING"}]
     # The whole ModelResult (transcript, usage, provider metadata) or every streamed event.
     assert model_output(py_result, driver) == model_output(ts_result, driver)

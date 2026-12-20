@@ -354,6 +354,63 @@ const resolveRequestModel = (
   };
 };
 
+/** Price only measured usage. Cache reads and writes partition input. */
+export function priceModelResult(
+  result: ModelResult,
+  pricing: ConfiguredModelDefinition["pricing"],
+): ModelResult {
+  if (!pricing) return result;
+  const carrier = [...result.transcript].reverse().find((item) => item.usage);
+  const usage = carrier?.usage;
+  if (
+    !usage ||
+    usage.estimatedCost != null ||
+    usage.metadata?.estimated === true
+  )
+    return result;
+  const {
+    inputTokens,
+    outputTokens,
+    cachedInputTokens: read = 0,
+    cacheWriteTokens: write = 0,
+  } = usage;
+  if (
+    inputTokens == null ||
+    outputTokens == null ||
+    ![inputTokens, outputTokens, read, write].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) ||
+    read + write > inputTokens
+  )
+    return result;
+  const estimatedCost =
+    ((inputTokens - read - write) * pricing.inputPerMillion +
+      read * (pricing.cachedInputPerMillion ?? pricing.inputPerMillion) +
+      write * (pricing.cacheWritePerMillion ?? pricing.inputPerMillion) +
+      outputTokens * pricing.outputPerMillion) /
+    1_000_000;
+  if (!Number.isFinite(estimatedCost)) return result;
+  return {
+    ...result,
+    transcript: result.transcript.map((item) =>
+      item === carrier
+        ? {
+            ...item,
+            usage: {
+              ...usage,
+              estimatedCost,
+              metadata: {
+                ...usage.metadata,
+                currency: pricing.currency,
+                costSource: "profile",
+              },
+            },
+          }
+        : item,
+    ),
+  };
+}
+
 class ConfiguredModelAdapter implements ModelAdapter {
   readonly #delegate: ModelAdapter;
   readonly #config: AgentRuntimeConfig;
@@ -394,8 +451,16 @@ class ConfiguredModelAdapter implements ModelAdapter {
     };
   }
 
-  generate(request: ModelRequest): Promise<ModelResult> {
-    return this.#delegate.generate(this.#request(request));
+  #pricing(model: string) {
+    return model.startsWith("ref/")
+      ? this.#config.models[model.slice(4)]?.pricing
+      : undefined;
+  }
+  async generate(request: ModelRequest): Promise<ModelResult> {
+    return priceModelResult(
+      await this.#delegate.generate(this.#request(request)),
+      this.#pricing(request.model),
+    );
   }
 
   /** Limits from the configured model's `capabilities`, when known. */
@@ -424,11 +489,21 @@ class ConfiguredModelAdapter implements ModelAdapter {
     return Object.keys(description).length > 0 ? description : undefined;
   }
 
-  stream(request: ModelRequest): AsyncIterable<ModelEvent> {
+  async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
     const resolved = this.#request(request);
-    return this.#delegate.stream
-      ? this.#delegate.stream(resolved)
-      : fallbackStream(this.#delegate, resolved);
+    const stream =
+      this.#delegate.stream?.(resolved) ??
+      fallbackStream(this.#delegate, resolved);
+    for await (const event of stream)
+      yield event.type === "completed"
+        ? {
+            ...event,
+            result: priceModelResult(
+              event.result,
+              this.#pricing(request.model),
+            ),
+          }
+        : event;
   }
 }
 

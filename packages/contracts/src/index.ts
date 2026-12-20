@@ -2405,6 +2405,7 @@ export type RunEventType =
   | "model.usage"
   | "model.completed"
   | "model.retry"
+  | "model.warning"
   | "context.reduced"
   | "artifact.created"
   | "diagnostic";

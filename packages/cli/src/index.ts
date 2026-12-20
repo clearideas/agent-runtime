@@ -21,6 +21,7 @@ import {
 } from "@clearideas/agent-runtime-contracts";
 import {
   AgentRuntime,
+  inspectExecution,
   type EventSink,
   type RunStore,
 } from "@clearideas/agent-runtime-core";
@@ -91,7 +92,8 @@ Usage:
   agent-runtime run-manifest <run.json|run.yaml> [--messages-scope <scope>] [--messages-out <file>] [--config <config.yaml>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-js-file>] [--stream] [--format <json|pretty|ndjson>] [--show-reasoning]
   agent-runtime resume <run-id> [--max-total-tokens <count>] [--limits <limits.json|limits.yaml>] [--config <config.yaml>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-js-file>] [--stream] [--format <json|pretty|ndjson>] [--show-reasoning]
   agent-runtime restart <run-id> [--from <step-path|execution-key|sequence>] [--list] [--run-id <new-id>] [--max-total-tokens <count>] [--limits <limits.json|limits.yaml>] [--config <config.yaml>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-js-file>] [--stream] [--format <json|pretty|ndjson>] [--show-reasoning]
-  agent-runtime inspect <run-id> [--store <path>] [--store-driver <file|sqlite>] [--runtime-module <local-js-file>]
+  agent-runtime inspect <run-id> [--store <path>] [--store-driver <file|sqlite>] [--runtime-module <local-js-file>] [--events <file>] [--format <json|pretty|summary>]
+  agent-runtime trajectory <run-id> [--store <path>] [--store-driver <file|sqlite>] [--runtime-module <local-js-file>] [--events <file>] [--format <json|pretty>]
   agent-runtime events <events.jsonl> [--run <run-id>] [--type <event-type>] [--tail <count>]
   agent-runtime examples list
   agent-runtime examples show <variables|conditions|loops>
@@ -444,10 +446,20 @@ const inspectConnections = async (args: string[], io: CliIo): Promise<void> => {
   );
 };
 
-const inspect = async (args: string[], io: CliIo): Promise<void> => {
+const reportLines = (values: JsonObject) =>
+  Object.entries(values)
+    .filter(([, value]) => value != null)
+    .map(([key, value]) => key + "=" + String(value))
+    .join("  ");
+
+const inspect = async (
+  args: string[],
+  io: CliIo,
+  trajectory = false,
+): Promise<void> => {
   const parsed = parseOptions(
     args,
-    new Set(["store", "store-driver", "runtime-module"]),
+    new Set(["store", "store-driver", "runtime-module", "events", "format"]),
   );
   const runId = requireOnePositional(parsed, "run id");
   const resolved = await resolveCliStore(parsed);
@@ -462,6 +474,61 @@ const inspect = async (args: string[], io: CliIo): Promise<void> => {
     const run = await store.loadRun(runId);
     if (!run) throw new Error(`Run not found: ${runId}`);
     const checkpoint = await store.loadLatestCheckpoint(runId);
+    const format =
+      parsed.options.get("format") ?? (trajectory ? "pretty" : "json");
+    if (
+      !["pretty", "json", ...(trajectory ? [] : ["summary"])].includes(format)
+    )
+      throw new Error("Invalid inspection format.");
+    if (trajectory || format !== "json") {
+      const file = parsed.options.get("events");
+      const events: RunEvent[] = [];
+      if (file !== "none") {
+        const content = await readFile(
+          file ?? path.join(resolved.baseDirectory, "events.jsonl"),
+          "utf8",
+        ).catch((error: NodeJS.ErrnoException) => {
+          if (!file && error.code === "ENOENT") return "";
+          throw error;
+        });
+        for (const [index, line] of content.split(/\r?\n/u).entries()) {
+          if (!line.trim()) continue;
+          try {
+            const event = JSON.parse(line) as RunEvent;
+            if (event.runId === runId) events.push(event);
+          } catch {
+            throw new Error("Invalid JSON on event line " + (index + 1) + ".");
+          }
+        }
+      }
+      const report = inspectExecution(run, events, checkpoint);
+      if (format !== "pretty")
+        io.stdout(
+          JSON.stringify(trajectory ? report : report.summary, null, 2) + "\n",
+        );
+      else {
+        const { usage, ...summary } = report.summary;
+        io.stdout(reportLines(summary) + "\n" + reportLines(usage) + "\n");
+        if (trajectory)
+          for (const {
+            type,
+            attempt,
+            sequence,
+            ...details
+          } of report.trajectory)
+            io.stdout(
+              String(attempt) +
+                "." +
+                String(sequence) +
+                "  " +
+                String(type) +
+                "  " +
+                reportLines(details) +
+                "\n",
+            );
+      }
+      return;
+    }
     // The steps a new run can restart from (agent-runtime restart --from).
     const restartPoints = store.listCheckpoints
       ? await store.listCheckpoints(runId, { boundaries: true })
@@ -554,6 +621,33 @@ class SafeLocalEventSink implements EventSink {
       return;
     }
     let data = event.data ? (redactValue(event.data) as JsonObject) : undefined;
+    // Restore only numeric counters, never opaque provider fields or tokens.
+    if (data && event.type === "model.usage" && event.data?.usage) {
+      const usage = event.data.usage as JsonObject;
+      const safe: JsonObject = {};
+      for (const key of [
+        "inputTokens",
+        "outputTokens",
+        "totalTokens",
+        "cachedInputTokens",
+        "cacheWriteTokens",
+        "reasoningTokens",
+        "estimatedCost",
+      ]) {
+        if (typeof usage[key] === "number" && Number.isFinite(usage[key]))
+          safe[key] = usage[key]!;
+      }
+      const meta = usage.metadata as JsonObject | undefined;
+      const currency = meta?.currency;
+      if (meta)
+        safe.metadata = {
+          ...(typeof currency === "string" && /^[A-Z]{3}$/u.test(currency)
+            ? { currency }
+            : {}),
+          ...(meta.estimated === true ? { estimated: true } : {}),
+        };
+      data.usage = safe;
+    }
     if (
       (event.type === "run.failed" || event.type === "step.failed") &&
       data?.error
@@ -674,6 +768,10 @@ class CliStreamingEventSink implements EventSink {
             : undefined;
         case "context.reduced":
           return `  context reduced: ${String(event.data?.scope ?? "")} by ${String(event.data?.strategy ?? "")}, ${String(event.data?.bytesBefore ?? "?")} → ${String(event.data?.bytesAfter ?? "?")} bytes`;
+        case "model.warning":
+          return (
+            "  model warning " + String(event.data?.code ?? "PROVIDER_WARNING")
+          );
         case "model.retry":
           return `  model retry: ${String(event.data?.reason ?? "retry")}${event.data?.delayMs != null ? `, waiting ${String(event.data.delayMs)}ms` : ""}`;
         case "webhook.retry.scheduled":
@@ -1707,7 +1805,8 @@ export const runCli = async (
     else if (command === "config") await validateConfig(commandArgs, io);
     else if (command === "connections")
       await inspectConnections(commandArgs, io);
-    else if (command === "inspect") await inspect(commandArgs, io);
+    else if (command === "inspect" || command === "trajectory")
+      await inspect(commandArgs, io, command === "trajectory");
     else if (command === "events") await events(commandArgs, io);
     else if (command === "examples")
       await examples(commandArgs, io, options.signal);

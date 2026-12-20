@@ -37,6 +37,10 @@ export class DecisionStepExecutor implements StepExecutor<DecisionStep> {
         consumedTokens: tokenBudget.consumedTokens,
         stepId: step.id,
       });
+    await context.emit("model.started", {
+      purpose: "decision",
+      model: "ref/" + ref,
+    });
     const started = Date.now();
     const result = await decisions.decide({
       ref,
@@ -46,6 +50,16 @@ export class DecisionStepExecutor implements StepExecutor<DecisionStep> {
     });
     tokenBudget?.consume(result.usage ?? {});
     validateDecisionAnswer(step.question, result.answer);
+    await context.emit("model.completed", {
+      purpose: "decision",
+      provider: result.provider,
+      model: result.model,
+    });
+    if (result.usage)
+      await context.emit("model.usage", {
+        purpose: "decision",
+        usage: JSON.parse(JSON.stringify(result.usage)),
+      });
     const metadata = {
       provider: result.provider,
       model: result.model,

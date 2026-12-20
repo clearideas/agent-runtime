@@ -1,3 +1,4 @@
+import { EventTiming } from "./event-timing.js";
 import type { DecisionAdapter } from "./decisions.js";
 import { RUNTIME_VERSION } from "./version.js";
 import type {
@@ -1635,7 +1636,7 @@ export class AgentRuntime {
   readonly #clock: Clock;
   readonly #ids: IdGenerator;
   readonly #manifestHasher: ManifestHasher;
-  readonly #eventSequences = new Map<string, number>();
+  readonly #eventSequences = new Map<string, EventTiming>();
   readonly #eventTails = new Map<string, Promise<void>>();
   readonly #checkpointSequences = new Map<string, number>();
   readonly #runAttempts = new Map<string, number>();
@@ -4012,17 +4013,19 @@ export class AgentRuntime {
   ): Promise<RunEvent> {
     const previous = this.#eventTails.get(runId) ?? Promise.resolve();
     const pending = previous.then(async () => {
+      const timing = this.#eventSequences.get(runId) ?? new EventTiming();
       const event = {
         id: this.#ids.generateId("event"),
         runId,
         type,
-        sequence: (this.#eventSequences.get(runId) ?? 0) + 1,
+        sequence: ++timing.sequence,
         attempt: this.#runAttempts.get(runId) ?? 1,
         timestamp: this.#clock.now().toISOString(),
         ...(stepId ? { stepId, stepPath: stepPath ?? stepId } : {}),
         ...(data ? { data } : {}),
       } as RunEvent;
-      this.#eventSequences.set(runId, event.sequence);
+      timing.annotate(event);
+      this.#eventSequences.set(runId, timing);
 
       for (const sink of this.#dependencies.eventSinks ?? []) {
         try {

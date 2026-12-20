@@ -222,6 +222,11 @@ export class PromptMessageHistoryCompactor implements MessageHistoryCompactor {
               }),
             operation.signal,
           );
+          for (const warning of result.warnings ?? [])
+            await request.emit("model.warning", {
+              code: warning.code,
+              ...(warning.feature ? { feature: warning.feature } : {}),
+            });
           await request.emit("model.completed", {
             ...safeModelCompletedData(result),
             purpose: "summarize",

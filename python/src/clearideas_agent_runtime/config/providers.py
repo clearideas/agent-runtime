@@ -162,6 +162,45 @@ def _resolve_request_model(model: str, config: JsonObject) -> JsonObject:
     return {"provider": model[:separator], "model": model[separator + 1 :]}
 
 
+def price_model_result(result: JsonObject, pricing: JsonObject | None) -> JsonObject:
+    import math
+
+    if not pricing:
+        return result
+    carrier = next((item for item in reversed(result["transcript"]) if item.get("usage")), None)
+    if not carrier:
+        return result
+    usage = carrier["usage"]
+    metadata = usage.get("metadata") or {}
+    if usage.get("estimatedCost") is not None or metadata.get("estimated") is True:
+        return result
+    inputs, outputs = usage.get("inputTokens"), usage.get("outputTokens")
+    read, write = usage.get("cachedInputTokens", 0), usage.get("cacheWriteTokens", 0)
+    if (
+        not all(type(n) in (int, float) and 0 <= n <= 2**53 - 1 and int(n) == n for n in (inputs, outputs, read, write))
+        or read + write > inputs
+    ):
+        return result
+    rate = pricing["inputPerMillion"]
+    cost = (
+        (inputs - read - write) * rate
+        + read * pricing.get("cachedInputPerMillion", rate)
+        + write * pricing.get("cacheWritePerMillion", rate)
+        + outputs * pricing["outputPerMillion"]
+    ) / 1_000_000
+    if not math.isfinite(cost):
+        return result
+    priced = {
+        **usage,
+        "estimatedCost": cost,
+        "metadata": {**metadata, "currency": pricing["currency"], "costSource": "profile"},
+    }
+    return {
+        **result,
+        "transcript": [{**item, "usage": priced} if item is carrier else item for item in result["transcript"]],
+    }
+
+
 class ConfiguredModelAdapter:
     """Resolves profiles, enforces host model policy, and merges profile options."""
 
@@ -187,7 +226,12 @@ class ConfiguredModelAdapter:
         return result
 
     async def generate(self, request: JsonObject) -> JsonObject:
-        return await self._delegate.generate(self._request(request))
+        return price_model_result(
+            await self._delegate.generate(self._request(request)), self._pricing(request["model"])
+        )
+
+    def _pricing(self, model: str) -> JsonObject | None:
+        return self._config["models"][model[4:]].get("pricing") if model.startswith("ref/") else None
 
     def describe_model(self, model: str) -> JsonObject | None:
         """Limits from the configured model's ``capabilities``, when known."""
@@ -216,9 +260,14 @@ class ConfiguredModelAdapter:
         resolved = self._request(request)
         stream = getattr(self._delegate, "stream", None)
         if stream is None:
-            yield {"type": "completed", "result": await self._delegate.generate(resolved)}
+            yield {
+                "type": "completed",
+                "result": price_model_result(await self._delegate.generate(resolved), self._pricing(request["model"])),
+            }
             return
         async for event in stream(resolved):
+            if event["type"] == "completed":
+                event = {**event, "result": price_model_result(event["result"], self._pricing(request["model"]))}
             yield event
 
 

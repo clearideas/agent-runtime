@@ -185,6 +185,7 @@ PARALLEL = {"parallel-wave"}
 _INTERLEAVED_KEYS = {
     "id",
     "timestamp",
+    "durationMs",  # derived from the interleaved event timestamps
     "completedAt",
     "createdAt",
     "updatedAt",
