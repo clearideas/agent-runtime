@@ -1,5 +1,11 @@
 # @clearideas/agent-runtime-contracts
 
+## 1.3.0
+
+### Minor Changes
+
+- 18f9407: Add execution summaries and trajectories, structured model warnings, request and tool timing, optional model profile pricing, and OpenTelemetry attributes. Existing inspect JSON and checkpoint formats remain compatible.
+
 ## 1.2.2
 
 No changes in this release.

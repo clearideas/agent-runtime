@@ -1,5 +1,11 @@
 # @clearideas/agent-runtime-sandbox-modal
 
+## 1.3.0
+
+### Patch Changes
+
+- @clearideas/agent-runtime-sandbox@1.3.0
+
 ## 1.2.2
 
 ### Patch Changes

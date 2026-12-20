@@ -1,5 +1,22 @@
 # @clearideas/agent-runtime-cli
 
+## 1.3.0
+
+### Minor Changes
+
+- 18f9407: Add execution summaries and trajectories, structured model warnings, request and tool timing, optional model profile pricing, and OpenTelemetry attributes. Existing inspect JSON and checkpoint formats remain compatible.
+
+### Patch Changes
+
+- Updated dependencies [18f9407]
+  - @clearideas/agent-runtime-core@1.3.0
+  - @clearideas/agent-runtime-config@1.3.0
+  - @clearideas/agent-runtime-contracts@1.3.0
+  - @clearideas/agent-runtime-server@1.3.0
+  - @clearideas/agent-runtime-store-local@1.3.0
+  - @clearideas/agent-runtime-store-sqlite@1.3.0
+  - @clearideas/agent-runtime-execution@1.3.0
+
 ## 1.2.2
 
 ### Patch Changes
