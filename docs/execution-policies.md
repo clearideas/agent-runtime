@@ -227,21 +227,21 @@ A step execution is one run of a step that does work: a top-level step, or
 one loop iteration's child. A loop is not one; it is bounded by the run's
 limits and `maxLoopIterations`.
 
-| Limit                       | Default       | Counts                                                                    |
-| --------------------------- | ------------- | ------------------------------------------------------------------------- |
-| `maxTotalTokens`            | 25,000,000    | model tokens reported across the run                                      |
-| `maxStepTokens`             | none          | model tokens reported by one step execution                               |
-| `maxEstimatedCost`          | none          | `estimatedCost` adapters report across the run, in the adapters' currency |
-| `maxRunActiveMs`            | 24 hours      | execution time across all attempts                                        |
-| `maxStepActiveMs`           | 4 hours       | execution time of one step execution, across attempts                     |
-| `maxRecoveries`             | 100           | resumes after a failure, an interruption, a takeover, or an error block   |
-| `maxResumesWithoutProgress` | 10            | consecutive recoveries that commit no new checkpoint (a crash loop)       |
-| `maxTurnsPerPrompt`         | 500           | model requests of one prompt step execution                               |
-| `maxLoopIterations`         | 10,000        | iterations of one loop step execution                                     |
-| `maxArtifacts`              | 10,000        | artifacts the run records                                                 |
-| `maxArtifactBytes`          | 10 GiB        | bytes of artifacts the run records                                        |
-| `maxCheckpointBytes`        | 64 MiB        | serialized size of one checkpoint                                         |
-| `sandbox.*`                 | host's values | run-sandbox usage; see [Workspaces](./workspaces.md#sandbox-usage-limits) |
+| Limit                       | Default       | Counts                                                                                                          |
+| --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `maxTotalTokens`            | 25,000,000    | model tokens reported across the run                                                                            |
+| `maxStepTokens`             | none          | model tokens reported by one step execution                                                                     |
+| `maxEstimatedCost`          | none          | Cost reported by adapters or estimated from [profile prices](./models-and-providers.md#optional-cost-estimates) |
+| `maxRunActiveMs`            | 24 hours      | execution time across all attempts                                                                              |
+| `maxStepActiveMs`           | 4 hours       | execution time of one step execution, across attempts                                                           |
+| `maxRecoveries`             | 100           | resumes after a failure, an interruption, a takeover, or an error block                                         |
+| `maxResumesWithoutProgress` | 10            | consecutive recoveries that commit no new checkpoint (a crash loop)                                             |
+| `maxTurnsPerPrompt`         | 500           | model requests of one prompt step execution                                                                     |
+| `maxLoopIterations`         | 10,000        | iterations of one loop step execution                                                                           |
+| `maxArtifacts`              | 10,000        | artifacts the run records                                                                                       |
+| `maxArtifactBytes`          | 10 GiB        | bytes of artifacts the run records                                                                              |
+| `maxCheckpointBytes`        | 64 MiB        | serialized size of one checkpoint                                                                               |
+| `sandbox.*`                 | host's values | run-sandbox usage; see [Workspaces](./workspaces.md#sandbox-usage-limits)                                       |
 
 Resumes that answer an approval, a child run, a token budget, a granted limit,
 or a pause are not recoveries and never count against a limit.

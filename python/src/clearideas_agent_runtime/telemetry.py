@@ -25,6 +25,7 @@ _END = {
     "step.completed",
     "step.failed",
     "model.completed",
+    "model.retry",
     "model.tool.completed",
 }
 
@@ -133,7 +134,15 @@ def map_run_event_to_telemetry(event: JsonObject, capture_error_messages: bool =
         put("agent_runtime.context.reason", _first(sources, ["reason"], "string"))
         put("agent_runtime.context.bytes_before", _first(sources, ["bytesBefore"], "number"))
         put("agent_runtime.context.bytes_after", _first(sources, ["bytesAfter"], "number"))
+    put("agent_runtime.model.request_id", _first(sources, ["requestId"], "string"))
+    put("gen_ai.usage.cache_write_tokens", _first(usage, ["cacheWriteTokens"], "number"))
+    put("agent_runtime.usage.estimated_cost", _first(usage, ["estimatedCost"], "number"))
+    if event["type"] == "model.warning":
+        put("agent_runtime.model.warning", _first(sources, ["code"], "string"))
+    if event["type"] == "model.tool.completed":
+        put("agent_runtime.tool.outcome", _first(sources, ["outcome"], "string"))
     if event["type"] == "model.retry":
+        put("agent_runtime.retry.delay_ms", _first(sources, ["delayMs"], "number"))
         put("agent_runtime.retry.reason", _first(sources, ["reason"], "string"))
         put("agent_runtime.retry.attempt", _first(sources, ["attempt"], "number"))
     if event["type"] in ("run.suspended", "run.interrupted"):

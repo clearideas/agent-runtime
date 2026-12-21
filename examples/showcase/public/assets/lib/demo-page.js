@@ -12,6 +12,7 @@ import {
   selectedValue,
   setupTabs,
 } from "./page.js";
+import { createInspector } from "./inspector.js";
 import { applyMessage, createRunState } from "./run-state.js";
 import { createStage } from "./stage.js";
 import { streamRun } from "./stream.js";
@@ -53,6 +54,7 @@ export const createDemoPage = async ({
   });
   stage.setSandboxKind(environment);
 
+  const inspector = createInspector($(".under-the-hood"), demoId);
   const auditRows = $("#audit-rows");
   const eventLog = createEventLog($("#events"));
   const addAuditRow = (command) =>
@@ -89,6 +91,7 @@ export const createDemoPage = async ({
   });
 
   const dispatch = (message) => {
+    inspector.receive(message);
     onMessage(message, state);
     for (const effect of applyMessage(state, message)) {
       stage.handle(effect);
@@ -110,8 +113,10 @@ export const createDemoPage = async ({
       return hostState;
     },
     refreshHost,
+    clearInspector: () => inspector.reset(false, true),
     /** Stream one attempt. `continueRun` keeps the stage for a resumed run. */
     async stream(url, body, { continueRun = false } = {}) {
+      inspector.reset(continueRun);
       if (!continueRun) {
         state = createRunState();
         stage.reset(demo.manifest, state);

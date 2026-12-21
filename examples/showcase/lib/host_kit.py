@@ -45,6 +45,11 @@ def with_model_overrides(config: JsonObject) -> JsonObject:
     profile = (config.get("models") or {}).get("default")
     if not profile:
         return config
+    if (
+        os.environ.get("SHOWCASE_PROVIDER", profile["provider"]) != profile["provider"]
+        or os.environ.get("SHOWCASE_MODEL", profile["model"]) != profile["model"]
+    ):
+        profile = {k: v for k, v in profile.items() if k != "pricing"}
     return parse_agent_runtime_config(
         {
             **config,

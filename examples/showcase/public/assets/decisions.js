@@ -1,3 +1,4 @@
+import { createInspector } from "./lib/inspector.js";
 import { getJson, createSourceViewer } from "./lib/page.js";
 import { streamRun } from "./lib/stream.js";
 import { $, h } from "./lib/ui.js";
@@ -38,6 +39,10 @@ async function initialize() {
     );
   await createSourceViewer("decisions", demo.sources);
   button.disabled = false;
+  const inspector = createInspector(
+    $("#events").closest("details"),
+    "decisions",
+  );
   $("#ticket-form").onsubmit = async (event) => {
     event.preventDefault();
     button.disabled = true;
@@ -46,12 +51,14 @@ async function initialize() {
     ticket.readOnly = true;
     status.textContent = "Running decision…";
     $("#distribution").replaceChildren();
+    inspector.reset();
     $("#events").replaceChildren();
     try {
       await streamRun(
         "/api/demos/decisions/runs",
         { mode: mode.value, options: { ticket: ticket.value } },
         (msg) => {
+          inspector.receive(msg);
           if (msg.kind === "event")
             $("#events").append(
               h("li", {

@@ -29,7 +29,7 @@ from .config import (
     validate_runtime_configuration,
 )
 from .contracts import parse, parse_agent_variable_overrides, run_limits_schema
-from .core import AgentRuntime
+from .core import AgentRuntime, inspect_execution
 from .core.messages import MessagesOptions
 from .execution import EXECUTION_PROTOCOL_VERSION, parse_worker_invocation, serialize_worker_message
 from .steps.decision import DecisionStepExecutor
@@ -56,7 +56,8 @@ Usage:
   agent-runtime-py run <manifest.json|manifest.yaml> [--variables <overrides.json>] [--messages <messages.json|messages.yaml>] [--messages-scope <scope>] [--messages-out <file>] [--max-total-tokens <count>] [--config <config.yaml>] [--run-id <id>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-py-file>] [--format <json|pretty|ndjson>]
   agent-runtime-py run-manifest <run.json|run.yaml> [--messages-scope <scope>] [--messages-out <file>] [--config <config.yaml>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-py-file>] [--format <json|pretty|ndjson>]
   agent-runtime-py resume <run-id> [--max-total-tokens <count>] [--config <config.yaml>] [--store <path>] [--store-driver <file|sqlite>] [--events <file|none>] [--artifacts <directory|none>] [--runtime-module <local-py-file>] [--format <json|pretty|ndjson>]
-  agent-runtime-py inspect <run-id> [--store <path>] [--store-driver <file|sqlite>]
+  agent-runtime-py inspect <run-id> [--store <path>] [--store-driver <file|sqlite>] [--events <file>] [--format <json|pretty|summary>]
+  agent-runtime-py trajectory <run-id> [--store <path>] [--store-driver <file|sqlite>] [--events <file>] [--format <json|pretty>]
   agent-runtime-py events <events.jsonl> [--run <run-id>] [--type <event-type>] [--tail <count>]
   agent-runtime-py worker [--store <path>] [--store-driver <file|sqlite>] [--config <config.yaml>] [--runtime-module <local-py-file>]
 
@@ -423,8 +424,12 @@ async def _run(command: str, args: list[str], io: CliIo) -> None:
         resolved.close()
 
 
-async def _inspect(args: list[str], io: CliIo) -> None:
-    parsed = parse_options(args, {"store", "store-driver"})
+def _report_line(values: JsonObject) -> str:
+    return "  ".join(f"{key}={value}" for key, value in values.items() if value is not None)
+
+
+async def _inspect(args: list[str], io: CliIo, trajectory: bool = False) -> None:
+    parsed = parse_options(args, {"store", "store-driver", "format", "events"})
     run_id = _one_positional(parsed, "run id")
     resolved = _open_store(_store_location(parsed))
     try:
@@ -432,6 +437,37 @@ async def _inspect(args: list[str], io: CliIo) -> None:
         if record is None:
             raise Error(f"Run {run_id} was not found.")
         checkpoint = await resolved.store.load_latest_checkpoint(run_id)
+        fmt = parsed.options.get("format", "pretty" if trajectory else "json")
+        if fmt not in ("pretty", "json") and (trajectory or fmt != "summary"):
+            raise Error("Invalid inspection format.")
+        if trajectory or fmt != "json":
+            file = parsed.options.get("events")
+            path = Path(file) if file else Path(resolved.base_directory) / "events.jsonl"
+            events = []
+            if file != "none" and (file or path.exists()):
+                with path.open(encoding="utf-8") as stream:
+                    for index, line in enumerate(stream, 1):
+                        if not line.strip():
+                            continue
+                        try:
+                            event = js_json.parse(line)
+                            if event.get("runId") == run_id:
+                                events.append(event)
+                        except Exception as exc:
+                            raise Error(f"Invalid JSON on event line {index}.") from exc
+            projection = inspect_execution(record, events, checkpoint)
+            summary = projection["summary"]
+            if fmt != "pretty":
+                io.stdout(_pretty(projection if trajectory else summary))
+            else:
+                usage = summary.pop("usage")
+                io.stdout(_report_line(summary) + "\n" + _report_line(usage) + "\n")
+                if trajectory:
+                    for row in projection["trajectory"]:
+                        io.stdout(
+                            f"{row.pop('attempt')}.{row.pop('sequence')}  {row.pop('type')}  {_report_line(row)}\n"
+                        )
+            return
         report: JsonObject = {"run": record}
         if checkpoint is not None:
             report["checkpoint"] = checkpoint
@@ -620,8 +656,8 @@ async def run_cli(argv: list[str], io: CliIo | None = None) -> int:
             await _config(args, io)
         elif command in ("run", "run-manifest", "resume"):
             await _run(command, args, io)
-        elif command == "inspect":
-            await _inspect(args, io)
+        elif command in ("inspect", "trajectory"):
+            await _inspect(args, io, command == "trajectory")
         elif command == "events":
             await _events(args, io)
         elif command == "worker":

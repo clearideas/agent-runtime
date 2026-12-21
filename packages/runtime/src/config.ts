@@ -71,6 +71,15 @@ export const configuredModelDefinitionSchema = z.strictObject({
   provider: nameSchema,
   model: z.string().min(1),
   options: z.record(z.string(), z.unknown()).optional(),
+  pricing: z
+    .strictObject({
+      currency: z.string().regex(/^[A-Z]{3}$/u),
+      inputPerMillion: z.number().nonnegative(),
+      outputPerMillion: z.number().nonnegative(),
+      cachedInputPerMillion: z.number().nonnegative().optional(),
+      cacheWritePerMillion: z.number().nonnegative().optional(),
+    })
+    .optional(),
   capabilities: modelCapabilitiesSchema.optional(),
 });
 
@@ -379,7 +388,17 @@ export const agentRuntimeConfigSchema = z
         }
       }
     }
+    let currency: string | undefined;
     for (const [name, model] of Object.entries(config.models)) {
+      if (model.pricing) {
+        currency ??= model.pricing.currency;
+        if (currency !== model.pricing.currency)
+          context.addIssue({
+            code: "custom",
+            message: "All model prices must use one currency.",
+            path: ["models", name, "pricing", "currency"],
+          });
+      }
       if (
         !config.providers[model.provider] &&
         !isBuiltInProviderName(model.provider)

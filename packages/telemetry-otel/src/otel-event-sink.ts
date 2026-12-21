@@ -129,6 +129,7 @@ const actionForEvent = (eventType: string): AgentRuntimeTelemetryAction => {
     eventType === "step.completed" ||
     eventType === "step.failed" ||
     eventType === "model.completed" ||
+    eventType === "model.retry" ||
     eventType === "model.tool.completed"
   ) {
     return "end";
@@ -304,7 +305,39 @@ export const mapRunEventToTelemetry = (
       firstNumber(sources, ["bytesAfter"]),
     );
   }
+  setIfDefined(
+    attributes,
+    "agent_runtime.model.request_id",
+    firstString(sources, ["requestId"]),
+  );
+  setIfDefined(
+    attributes,
+    "gen_ai.usage.cache_write_tokens",
+    firstNumber(usageSources, ["cacheWriteTokens"]),
+  );
+  setIfDefined(
+    attributes,
+    "agent_runtime.usage.estimated_cost",
+    firstNumber(usageSources, ["estimatedCost"]),
+  );
+  if (event.type === "model.warning")
+    setIfDefined(
+      attributes,
+      "agent_runtime.model.warning",
+      firstString(sources, ["code"]),
+    );
+  if (event.type === "model.tool.completed")
+    setIfDefined(
+      attributes,
+      "agent_runtime.tool.outcome",
+      firstString(sources, ["outcome"]),
+    );
   if (event.type === "model.retry") {
+    setIfDefined(
+      attributes,
+      "agent_runtime.retry.delay_ms",
+      firstNumber(sources, ["delayMs"]),
+    );
     setIfDefined(
       attributes,
       "agent_runtime.retry.reason",

@@ -2052,6 +2052,11 @@ export class PromptExecution {
               () => context.model!.generate(attemptRequest),
               attemptRequest.signal,
             );
+        for (const warning of result.warnings ?? [])
+          await context.emit("model.warning", {
+            code: warning.code,
+            ...(warning.feature ? { feature: warning.feature } : {}),
+          });
         if (options.purpose) {
           await context.emit("model.completed", {
             ...safeModelCompletedData(result),

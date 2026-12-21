@@ -72,6 +72,7 @@ class DecisionStepExecutor:
         budget = context.token_budget
         if budget and budget.consumed_tokens >= budget.max_total_tokens:
             raise RunSuspendedError("token-budget", {"stepId": step["id"], **budget.snapshot()})
+        await context.emit("model.started", {"purpose": "decision", "model": "ref/" + ref})
         started = time.monotonic()
         result = await context.decisions.decide(
             ref=ref, input=evidence, question=step["question"], signal=context.signal
@@ -80,6 +81,11 @@ class DecisionStepExecutor:
         if budget:
             budget.consume(usage)
         validate_decision_answer(step["question"], result["answer"])
+        await context.emit(
+            "model.completed", {"purpose": "decision", "provider": result["provider"], "model": result["model"]}
+        )
+        if usage:
+            await context.emit("model.usage", {"purpose": "decision", "usage": usage})
         metadata = {
             "ref": ref,
             "provider": result["provider"],

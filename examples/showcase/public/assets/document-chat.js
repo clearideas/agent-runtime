@@ -660,6 +660,7 @@ $("#suggestions").replaceChildren(
 
 $("#new-conversation").addEventListener("click", async () => {
   if (pending) return;
+  page.clearInspector();
   conversation = emptyConversation();
   notices = [];
   files = [];

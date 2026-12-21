@@ -389,3 +389,28 @@ describe("OpenTelemetryEventSink", () => {
     expect(tracer.spans.every((span) => span.ended)).toBe(true);
   });
 });
+
+it("starts a fresh model span after a retry and excludes warning text", () => {
+  sequence = 0;
+  const tracer = new RecordedTracer();
+  const sink = new OpenTelemetryEventSink({
+    tracer: tracer as unknown as Tracer,
+  });
+  sink.emit(event("run.started", {}));
+  sink.emit(event("model.started", { data: { requestId: "first" } }));
+  sink.emit(
+    event("model.retry", { data: { delayMs: 100, requestId: "first" } }),
+  );
+  sink.emit(event("model.started", { data: { requestId: "second" } }));
+  const warning = event("model.warning", {
+    data: { code: "UNSUPPORTED_SETTING", message: "private" },
+  });
+  expect(JSON.stringify(mapRunEventToTelemetry(warning))).not.toContain(
+    "private",
+  );
+  const spans = tracer.spans.filter((s) => s.name === "agent_runtime.model");
+  expect(spans).toHaveLength(2);
+  expect(spans[0]?.ended).toBe(true);
+  expect(spans[1]?.ended).toBe(false);
+  sink.shutdown();
+});

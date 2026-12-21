@@ -33,6 +33,12 @@ export const withModelOverrides = (
       ...config.models,
       default: {
         ...profile,
+        ...((process.env.SHOWCASE_PROVIDER &&
+          process.env.SHOWCASE_PROVIDER !== profile.provider) ||
+        (process.env.SHOWCASE_MODEL &&
+          process.env.SHOWCASE_MODEL !== profile.model)
+          ? { pricing: undefined }
+          : {}),
         provider: process.env.SHOWCASE_PROVIDER ?? profile.provider,
         model: process.env.SHOWCASE_MODEL ?? profile.model,
       },

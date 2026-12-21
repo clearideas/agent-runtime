@@ -48,6 +48,7 @@ from .errors import (
     suspension_kind,
     to_run_error,
 )
+from .event_timing import EventTiming
 from .execution_plan import build_execution_waves
 from .limits import RunLedgerTracker, resolve_run_limits, seeded_ledger
 from .messages import (
@@ -829,7 +830,7 @@ class AgentRuntime:
         self._ids = dependencies.id_generator or crypto_id_generator
         self._manifest_hasher = dependencies.manifest_hasher or default_manifest_hasher
         self._executors: dict[str, Any] = {}
-        self._event_sequences: dict[str, int] = {}
+        self._event_sequences: dict[str, EventTiming] = {}
         self._event_locks: dict[str, asyncio.Lock] = {}
         self._checkpoint_sequences: dict[str, int] = {}
         self._run_attempts: dict[str, int] = {}
@@ -2559,7 +2560,7 @@ class AgentRuntime:
                 "id": self._ids.generate_id("event"),
                 "runId": run_id,
                 "type": event_type,
-                "sequence": self._event_sequences.get(run_id, 0) + 1,
+                "sequence": (timing := self._event_sequences.get(run_id) or EventTiming()).sequence + 1,
                 "attempt": self._run_attempts.get(run_id, 1),
                 "timestamp": self._now(),
             }
@@ -2568,7 +2569,8 @@ class AgentRuntime:
                 event["stepPath"] = step_path or step_id
             if data is not None:
                 event["data"] = data
-            self._event_sequences[run_id] = event["sequence"]
+            timing.annotate(event)
+            self._event_sequences[run_id] = timing
             for sink in self._deps.event_sinks or []:
                 try:
                     await maybe_await(sink.emit(event))

@@ -2,6 +2,7 @@
 
 from .errors import *
 from .execution_plan import ExecutionWave, build_execution_waves
+from .inspection import inspect_execution as inspect_execution
 from .limits import *
 from .messages import *
 from .policies import merge_execution_policies, resolve_step_policies

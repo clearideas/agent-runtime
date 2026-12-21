@@ -76,6 +76,43 @@ A summarizer model named in a [context policy](./context-management.md) is a
 model reference like any other: host model policy applies to it, and its
 provider must be configured.
 
+## Optional cost estimates
+
+A host can add prices to a model profile. These illustrative rates are per
+million tokens. Select the profile with `model: { ref: primary }` in the manifest.
+
+```yaml
+version: "1.0"
+models:
+  primary:
+    provider: openai
+    model: gpt-5.4-mini
+    pricing:
+      currency: USD
+      inputPerMillion: 2.50
+      outputPerMillion: 10
+      cachedInputPerMillion: 0.25
+      cacheWritePerMillion: 3
+```
+
+Both input and output rates are required. Rates must be finite and nonnegative.
+Use one three-letter uppercase currency across the configuration and keep it
+consistent across resumes and custom adapters. The host maintains these rates.
+Direct provider references do not inherit a profile's pricing.
+
+Cache reads and writes replace ordinary input at their respective rates. Omit
+either rate to charge ordinary input for that subset. Output already includes
+reasoning. With the example rates, 1,000 input tokens including 200 cache reads
+and 100 output tokens cost an estimated USD 0.00305.
+
+The configured adapter writes `usage.estimatedCost` and `usage.metadata.currency`
+when both token counts are available. An adapter's own estimate takes precedence,
+including zero. Missing prices, estimated token counts and inconsistent cache
+counts leave the cost unknown. [Run limits](./execution-policies.md) check
+`maxEstimatedCost` against accumulated estimates at checkpoint boundaries.
+A request can overshoot the limit and unpriced calls do not count toward it.
+Use provider billing controls for a hard spending cap.
+
 ## Hosted authorization policy
 
 Local quick starts may use explicit provider and model names. A service that

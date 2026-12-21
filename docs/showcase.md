@@ -89,6 +89,23 @@ On Ubuntu 24.04 and later, AppArmor blocks the unprivileged user namespaces
 bubblewrap needs. Use Docker, or allow them on a development machine with
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
+## Execution inspector
+
+Run any demo and find the inspector above the source and event log.
+**Overview** counts requests, tools, retries and context reductions.
+**Trajectory** follows the steps, including individual tool outcomes and timing.
+**Usage** separates cache reads, writes and reasoning. **Diagnostics** collects
+warnings, retries, refusals and reductions. Scripted runs show simulated usage
+and incur no model spend. Live costs require reported estimates or
+[profile pricing](./models-and-providers.md#optional-cost-estimates).
+Changing the live provider or model with environment overrides clears prices
+for the original model.
+
+Try the outage in Durable Runs, resume it and follow the attempt numbers.
+In Long Investigation, compare bytes before and after reduction with the tokens
+used for summarization. Both chat demos show the current turn and count observed
+tokens across turns until you reload or start another conversation.
+
 ## Try each demo
 
 Open a demo from the gallery, keep **Scripted** selected, and click **Run agent**.

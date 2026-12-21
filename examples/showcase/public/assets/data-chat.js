@@ -466,6 +466,7 @@ $("#tamper-restore").addEventListener("click", restore);
 
 $("#new-conversation").addEventListener("click", () => {
   if (pending) return;
+  page.clearInspector();
   conversation = emptyConversation();
   original = null;
   notices = [];
